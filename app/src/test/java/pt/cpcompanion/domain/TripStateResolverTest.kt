@@ -235,6 +235,43 @@ class TripStateResolverTest {
     }
 
     @Test
+    fun twoStopTrip_hasNoIntermediateMarkersAndProgressTracksBetweenEndpoints() {
+        val date = LocalDate.of(2026, 7, 11)
+        val zone = ZoneId.of("Europe/Lisbon")
+        val twoStopTrip = trip(date).copy(
+            overallDelayMinutes = 0,
+            stops = listOf(
+                TrainStop(
+                    station = StationRef("S0", "Origin"),
+                    scheduledDeparture = "20:00",
+                    latitude = 41.1489,
+                    longitude = -8.5856,
+                ),
+                TrainStop(
+                    station = StationRef("S1", "Destination"),
+                    scheduledArrival = "21:00",
+                    latitude = 40.2033,
+                    longitude = -8.4103,
+                ),
+            ),
+        )
+        val snapshot = resolver.resolve(
+            ticket = ticket(date).copy(
+                originStationCode = "S0",
+                destinationStationCode = "S1",
+                originName = "Origin",
+                destinationName = "Destination",
+            ),
+            trip = twoStopTrip,
+            now = date.atTime(20, 30).atZone(zone).toInstant(),
+        )
+
+        assertEquals(PassengerPhase.ON_BOARD, snapshot.phase)
+        assertEquals(emptyList<Int>(), snapshot.progressMarkers)
+        assertEquals(500, snapshot.progress)
+    }
+
+    @Test
     fun progressLineContainsEveryPassengerCallingPoint() {
         val date = LocalDate.of(2026, 7, 11)
         val zone = ZoneId.of("Europe/Lisbon")
@@ -261,11 +298,76 @@ class TripStateResolverTest {
             listOf(91, 182, 273, 364, 455, 545, 636, 727, 818, 909),
             snapshot.progressMarkers,
         )
+        assertEquals(0, snapshot.progress)
         assertTrue(snapshot.progressMarkers.zipWithNext().all { (left, right) -> left < right })
     }
 
     @Test
-    fun progressMarkersStaySeparatedWhenLaterStopTimesAreClustered() {
+    fun progressMarkersReflectGeographicDistanceAndSyncProgressToStopPositions() {
+        val date = LocalDate.of(2026, 7, 11)
+        val zone = ZoneId.of("Europe/Lisbon")
+        // Equal latitudes along meridian: 0.1 deg -> 0.3 deg -> 1.0 deg (10% and 30% of total distance).
+        val stops = listOf(
+            TrainStop(
+                station = StationRef("G0", "Start"),
+                scheduledDeparture = "20:00",
+                latitude = 40.0,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("G1", "Near Start"),
+                scheduledArrival = "20:20",
+                scheduledDeparture = "20:20",
+                latitude = 40.1,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("G2", "Third Way"),
+                scheduledArrival = "20:40",
+                scheduledDeparture = "20:40",
+                latitude = 40.3,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("G3", "End"),
+                scheduledArrival = "21:00",
+                latitude = 41.0,
+                longitude = -8.5,
+            ),
+        )
+        val geoTrip = trip(date).copy(stops = stops, overallDelayMinutes = 0)
+        val geoTicket = ticket(date).copy(
+            originStationCode = "G0",
+            destinationStationCode = "G3",
+            originName = "Start",
+            destinationName = "End",
+        )
+
+        val atStop1 = resolver.resolve(
+            ticket = geoTicket,
+            trip = geoTrip,
+            now = date.atTime(20, 20).atZone(zone).toInstant(),
+        )
+        assertEquals(listOf(100, 300), atStop1.progressMarkers)
+        assertEquals(100, atStop1.progress)
+
+        val halfwaySecondLeg = resolver.resolve(
+            ticket = geoTicket,
+            trip = geoTrip,
+            now = date.atTime(20, 30).atZone(zone).toInstant(),
+        )
+        assertEquals(200, halfwaySecondLeg.progress)
+
+        val halfwayFinalLeg = resolver.resolve(
+            ticket = geoTicket,
+            trip = geoTrip,
+            now = date.atTime(20, 50).atZone(zone).toInstant(),
+        )
+        assertEquals(650, halfwayFinalLeg.progress)
+    }
+
+    @Test
+    fun progressMarkersStayStrictlyIncreasingWhenTimesAreClusteredWithoutCoordinates() {
         val date = LocalDate.of(2026, 7, 11)
         val zone = ZoneId.of("Europe/Lisbon")
         val times = listOf(
@@ -291,13 +393,105 @@ class TripStateResolverTest {
             now = date.atTime(19, 30).atZone(zone).toInstant(),
         )
 
-        assertEquals(
-            listOf(91, 182, 273, 364, 455, 545, 636, 727, 818, 909),
-            snapshot.progressMarkers,
+        assertEquals(10, snapshot.progressMarkers.size)
+        assertTrue(snapshot.progressMarkers.all { it in 1..999 })
+        assertTrue(snapshot.progressMarkers.zipWithNext().all { (left, right) -> left < right })
+        // First stop at +10 min of 60 min sits near 167, while the 20:40..20:43 cluster stays around 667..720.
+        assertEquals(167, snapshot.progressMarkers[0])
+        assertEquals(667, snapshot.progressMarkers[3])
+    }
+
+    @Test
+    fun waitingAtIntermediateStation_tracksApproachingTrainLegWithDistanceAndProgress() {
+        val date = LocalDate.of(2026, 7, 11)
+        val zone = ZoneId.of("Europe/Lisbon")
+        val stops = listOf(
+            TrainStop(
+                station = StationRef("T0", "Train Origin"),
+                scheduledDeparture = "19:00",
+                latitude = 41.0,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("T1", "Prior Stop"),
+                scheduledArrival = "19:20",
+                scheduledDeparture = "19:20",
+                latitude = 40.75,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("T2", "Passenger Boarding"),
+                scheduledArrival = "20:00",
+                scheduledDeparture = "20:02",
+                latitude = 40.0,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("T3", "Mid Ride"),
+                scheduledArrival = "20:30",
+                scheduledDeparture = "20:30",
+                latitude = 39.5,
+                longitude = -8.5,
+            ),
+            TrainStop(
+                station = StationRef("T4", "Passenger Destination"),
+                scheduledArrival = "21:00",
+                latitude = 39.0,
+                longitude = -8.5,
+            ),
         )
-        assertTrue(
-            snapshot.progressMarkers.zipWithNext().all { (left, right) -> right - left >= 90 },
+        val multiLegTrip = trip(date).copy(stops = stops, overallDelayMinutes = 0)
+        val intermediateTicket = ticket(date).copy(
+            originStationCode = "T2",
+            destinationStationCode = "T4",
+            originName = "Passenger Boarding",
+            destinationName = "Passenger Destination",
         )
+
+        // While approaching boarding station (halfway in time between T1 and T2):
+        val approaching = resolver.resolve(
+            ticket = intermediateTicket,
+            trip = multiLegTrip,
+            now = date.atTime(19, 40).atZone(zone).toInstant(),
+        )
+        assertEquals(PassengerPhase.APPROACHING_ORIGIN, approaching.phase)
+        // Approach leg T0 -> T1 -> T2 has T1 at 0.25 / 1.00 = 250.
+        assertEquals(listOf(250), approaching.progressMarkers)
+        // Halfway between T1 (250) and T2 (1000) -> 625.
+        assertEquals(625, approaching.progress)
+
+        // While dwelling at boarding station (arrived 20:00, departs 20:02):
+        val dwellingAtOrigin = resolver.resolve(
+            ticket = intermediateTicket,
+            trip = multiLegTrip,
+            now = date.atTime(20, 1).atZone(zone).toInstant(),
+        )
+        assertEquals(PassengerPhase.BOARDING_SOON, dwellingAtOrigin.phase)
+        assertEquals(listOf(250), dwellingAtOrigin.progressMarkers)
+        assertEquals(1000, dwellingAtOrigin.progress)
+
+        // Once on board, tracker switches to passenger trip T2 -> T3 -> T4 (T3 at 500):
+        val onBoard = resolver.resolve(
+            ticket = intermediateTicket,
+            trip = multiLegTrip,
+            now = date.atTime(20, 30).atZone(zone).toInstant(),
+        )
+        assertEquals(PassengerPhase.ON_BOARD, onBoard.phase)
+        assertEquals(listOf(500), onBoard.progressMarkers)
+        assertEquals(500, onBoard.progress)
+    }
+
+    @Test
+    fun waitingAtTrainFirstStation_showsUpcomingPassengerRouteAtZeroProgress() {
+        val date = LocalDate.of(2026, 7, 11)
+        val zone = ZoneId.of("Europe/Lisbon")
+        val now = date.atTime(19, 50).atZone(zone).toInstant()
+        val snapshot = resolver.resolve(ticket(date), trip(date), now)
+
+        assertEquals(PassengerPhase.APPROACHING_ORIGIN, snapshot.phase)
+        // Coimbra-B (20:05) -> Bencanta (20:13) -> Figueira da Foz (21:08): 8 / 63 = 127.
+        assertEquals(listOf(127), snapshot.progressMarkers)
+        assertEquals(0, snapshot.progress)
     }
 
     @Test(expected = TripResolutionException::class)
