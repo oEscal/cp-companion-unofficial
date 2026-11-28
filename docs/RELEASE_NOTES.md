@@ -1,10 +1,9 @@
-First v1.0.0 release of CP Companion, an unofficial Android companion for train journeys in Portugal.
+Beta pre-release v1.0.1-beta.1 of CP Companion, an unofficial Android companion for train journeys in Portugal.
 
-### Features
-- View CP station departures and arrivals, train details, calling points, and journey status.
-- Add journeys manually, import details through paste/share, or opt in to SMS import and ticket-notification detection.
-- Automatically track validated upcoming journeys about an hour before departure. The ongoing notification shows delays, platform information, and time remaining, and alerts you when it is time to leave the train.
-- Store ticket details locally with encrypted storage. Includes English and Portuguese, plus light and dark themes.
+### Changes
+- Fix the Android 16 live notification progress tracker so the initial and final stations are anchored at the start and end of the line with station icons, restoring the moving train/seat tracker icon across the full route.
+- Position intermediate stops by cumulative route distance (falling back to timetable duration) and distribute up to four intermediate markers across the full line on long routes instead of truncating after the middle.
+- Track the approaching train leg from the train's starting station to your boarding station while waiting to board at an intermediate stop.
 
 ### Install
 Requires Android 11 or newer.
