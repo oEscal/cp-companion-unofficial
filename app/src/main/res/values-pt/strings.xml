@@ -10,6 +10,7 @@
     <string name="automatic_tracking">Acompanhamento automático</string>
     <string name="automatic_tracking_switch_description">Ativar o acompanhamento automático deste bilhete futuro</string>
     <string name="back">Voltar</string>
+    <string name="scroll_to_top">Voltar ao início</string>
     <string name="refresh">Atualizar</string>
     <string name="home">Início</string>
     <string name="search">Pesquisar</string>
@@ -80,10 +81,7 @@
     <string name="carriage">Carruagem</string>
     <string name="seat">Lugar</string>
     <string name="your_rail_journey">A sua viagem ferroviária, num relance</string>
-    <string name="home_intro">Consulte partidas e chegadas, veja viagens de comboio e permita que os bilhetes guardados iniciem automaticamente as notificações de acompanhamento.</string>
     <string name="find_train">Procurar comboio</string>
-    <string name="live_update_behavior">Comportamento das atualizações em direto</string>
-    <string name="live_update_behavior_body">Em dispositivos Android compatíveis, as viagens iminentes e ativas usam uma notificação centrada no progresso. Nos restantes dispositivos é mantida uma notificação contínua normal.</string>
     <string name="catalogues_not_loaded">Catálogos não carregados</string>
     <string name="catalogues_not_loaded_body">O acesso à CP é configurado automaticamente a partir da configuração pública do site. Verifique a ligação de rede e deslize para atualizar.</string>
     <string name="no_upcoming_ticket">Sem bilhete futuro</string>
@@ -252,8 +250,10 @@
     <string name="notification_listener_label">Deteção de bilhetes da CP</string>
     <string name="train_number_label">Número do comboio</string>
     <string name="search_station_trips">Pesquisar viagens nesta estação</string>
+    <string name="show_past_trains">Mostrar comboios anteriores</string>
     <string name="no_services">Sem serviços</string>
     <string name="no_services_for_date">Não foram devolvidos serviços para a data e o painel selecionados.</string>
+    <string name="no_upcoming_services_body">Sem comboios atuais ou próximos. Selecione Mostrar comboios anteriores para ver os serviços anteriores.</string>
     <string name="no_matching_trips">Sem viagens correspondentes</string>
     <string name="no_matching_trips_body">Nenhuma viagem neste painel corresponde à pesquisa atual.</string>
     <string name="unknown_destination">Destino desconhecido</string>

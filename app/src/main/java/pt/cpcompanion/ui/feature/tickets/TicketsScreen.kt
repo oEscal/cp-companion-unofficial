@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -53,6 +52,7 @@ import pt.cpcompanion.ui.ManualTicketDialog
 import pt.cpcompanion.ui.SectionHeader
 import pt.cpcompanion.ui.SmsPasteDialog
 import pt.cpcompanion.ui.StatusPill
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.automationStatusLabel
 import pt.cpcompanion.ui.departureTimingLabel
 import pt.cpcompanion.ui.isUpcoming
@@ -77,10 +77,11 @@ fun TicketsScreen(
         uri?.let(viewModel::importTicketPdf)
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
+        ScrollToTopLazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
+            scrollToTopBottomPadding = 100.dp,
         ) {
             item {
                 Card(

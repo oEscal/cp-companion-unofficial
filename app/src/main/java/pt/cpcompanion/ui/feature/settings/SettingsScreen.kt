@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,6 +120,7 @@ import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 @Composable
@@ -193,7 +193,7 @@ internal fun SettingsScreen(
         }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),

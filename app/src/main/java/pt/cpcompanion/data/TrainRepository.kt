@@ -22,6 +22,7 @@ import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainStop
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.domain.withoutFutureLiveData
 import pt.cpcompanion.network.CpApiClient
 
 class TrainRepository(context: Context, private val api: CpApiClient) {
@@ -107,7 +108,7 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
             fetchedAtEpochMillis = payload.fetchedAtEpochMillis,
             dataStale = payload.stale,
             cooldownUntilEpochMillis = payload.cooldownUntilEpochMillis,
-        )
+        ).withoutFutureLiveData()
     }
 
     suspend fun stationBoard(

@@ -43,7 +43,6 @@ import pt.cpcompanion.automation.TicketValidationCoordinator
 import pt.cpcompanion.model.SmsImportSettings
 import pt.cpcompanion.model.Station
 import pt.cpcompanion.model.StationBoardEntry
-import pt.cpcompanion.model.StationDetails
 import pt.cpcompanion.model.ThemeMode
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketActivationMethod
@@ -87,7 +86,6 @@ data class MainUiState(
     val stations: List<Station> = emptyList(),
     val trains: List<TrainServiceEntry> = emptyList(),
     val tickets: List<Ticket> = emptyList(),
-    val selectedStationDetails: StationDetails? = null,
     val stationBoard: List<StationBoardEntry> = emptyList(),
     val boardDepartures: Boolean = true,
     val stationBoardDate: String = LocalDate.now().toString(),
@@ -95,7 +93,6 @@ data class MainUiState(
     val loading: Boolean = false,
     val catalogLoading: Boolean = false,
     val settingsLoading: Boolean = false,
-    val stationLoading: Boolean = false,
     val boardLoading: Boolean = false,
     val tripLoading: Boolean = false,
     val message: String? = null,
@@ -175,13 +172,10 @@ class MainViewModel(
     private var smsImportJob: Job? = null
     private var catalogLoadJob: Job? = null
     private var settingsLoadJob: Job? = null
-    private var stationLoadJob: Job? = null
     private var boardLoadJob: Job? = null
     private var tripLoadJob: Job? = null
-    private var stationRequestKey: String? = null
     private var boardRequestKey: String? = null
     private var tripRequestKey: String? = null
-    private var stationRequestSequence: Long = 0L
     private var boardRequestSequence: Long = 0L
     private var tripRequestSequence: Long = 0L
 
@@ -700,36 +694,8 @@ class MainViewModel(
     }
 
     private fun loadStation(station: Station, forceRefresh: Boolean = false) {
-        stationLoadJob?.cancel()
-        boardLoadJob?.cancel()
-        val stationCode = station.code
-        val key = "$stationCode|${++stationRequestSequence}"
-        stationRequestKey = key
-        _state.value = _state.value.copy(
-            selectedStationDetails = null,
-            stationBoard = emptyList(),
-            stationLoading = true,
-            boardLoading = true,
-        )
-        updateCombinedLoading()
-        stationLoadJob = viewModelScope.launch {
-            try {
-                val details = container.repository.stationDetails(stationCode, forceRefresh)
-                if (stationRequestKey == key && (_state.value.screen as? AppScreen.StationScreen)?.station?.code == stationCode) {
-                    _state.value = _state.value.copy(selectedStationDetails = details)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                if (stationRequestKey == key) showError(error)
-            } finally {
-                if (stationRequestKey == key) {
-                    _state.value = _state.value.copy(stationLoading = false)
-                    updateCombinedLoading()
-                }
-            }
-        }
-        loadBoard(stationCode, _state.value.boardDepartures, showLoading = true, forceRefresh = forceRefresh)
+        _state.value = _state.value.copy(stationBoard = emptyList())
+        loadBoard(station.code, _state.value.boardDepartures, showLoading = true, forceRefresh = forceRefresh)
     }
 
     private fun loadBoard(
@@ -811,11 +777,9 @@ class MainViewModel(
     private fun cancelLoadsNotNeeded(screen: AppScreen) {
         var next = _state.value
         if (screen !is AppScreen.StationScreen) {
-            stationRequestKey = null
             boardRequestKey = null
-            stationLoadJob?.cancel()
             boardLoadJob?.cancel()
-            next = next.copy(stationLoading = false, boardLoading = false)
+            next = next.copy(boardLoading = false)
         }
         if (screen !is AppScreen.TripScreen) {
             tripRequestKey = null
@@ -862,7 +826,7 @@ class MainViewModel(
     private fun updateCombinedLoading() {
         val state = _state.value
         _state.value = state.copy(
-            loading = state.catalogLoading || state.settingsLoading || state.stationLoading ||
+            loading = state.catalogLoading || state.settingsLoading ||
                 state.boardLoading || state.tripLoading || state.smsImporting,
         )
     }

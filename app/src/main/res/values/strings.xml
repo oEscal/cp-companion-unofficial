@@ -10,6 +10,7 @@
     <string name="automatic_tracking">Automatic tracking</string>
     <string name="automatic_tracking_switch_description">Enable automatic tracking for this future ticket</string>
     <string name="back">Back</string>
+    <string name="scroll_to_top">Scroll to top</string>
     <string name="refresh">Refresh</string>
     <string name="home">Home</string>
     <string name="search">Search</string>
@@ -79,10 +80,7 @@
     <string name="carriage">Carriage</string>
     <string name="seat">Seat</string>
     <string name="your_rail_journey">Your rail journey, at a glance</string>
-    <string name="home_intro">Search live station boards, inspect train trips, and let saved tickets start their ongoing tracking notifications automatically.</string>
     <string name="find_train">Find a train</string>
-    <string name="live_update_behavior">Live Update behavior</string>
-    <string name="live_update_behavior_body">On supported Android devices, imminent and active journeys use a progress-focused notification. A standard ongoing notification remains available on other devices.</string>
     <string name="catalogues_not_loaded">Catalogues not loaded</string>
     <string name="catalogues_not_loaded_body">CP access is configured automatically from the public website configuration. Check the network connection, then pull down to refresh.</string>
     <string name="no_upcoming_ticket">No upcoming ticket</string>
@@ -251,8 +249,10 @@
     <string name="notification_listener_label">CP ticket detection</string>
     <string name="train_number_label">Train number</string>
     <string name="search_station_trips">Search trips at this station</string>
+    <string name="show_past_trains">Show past trains</string>
     <string name="no_services">No services</string>
     <string name="no_services_for_date">No services were returned for the selected date and board.</string>
+    <string name="no_upcoming_services_body">No current or upcoming trains. Select Show past trains to see earlier services.</string>
     <string name="no_matching_trips">No matching trips</string>
     <string name="no_matching_trips_body">No trip on this board matches the current search.</string>
     <string name="unknown_destination">Unknown destination</string>

@@ -26,8 +26,8 @@ android {
         applicationId = "pt.cpcompanion"
         minSdk = 30
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.0.1-beta.2"
+        versionCode = 13
+        versionName = "1.0.1-beta.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,6 +119,7 @@ import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 @Composable
@@ -131,17 +131,13 @@ internal fun HomeScreen(
     startTracking: (Ticket) -> Unit,
 ) {
     val tracking by viewModel.tracking.collectAsStateWithLifecycle()
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Text(stringResource(R.string.your_rail_journey), style = MaterialTheme.typography.headlineLarge)
-            Text(
-                stringResource(R.string.home_intro),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         item {
             val nextTicket = state.tickets.firstOrNull { ticket ->
@@ -177,12 +173,6 @@ internal fun HomeScreen(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-        item {
-            ExpressiveInfoCard(
-                title = stringResource(R.string.live_update_behavior),
-                body = stringResource(R.string.live_update_behavior_body),
-            )
         }
         if (state.stations.isEmpty() || state.trains.isEmpty()) {
             item {

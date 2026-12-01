@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,6 +105,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pt.cpcompanion.R
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.domain.isFutureService
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.Station
 import pt.cpcompanion.model.StationBoardEntry
@@ -120,6 +120,7 @@ import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 internal enum class TripStopVisualState {
@@ -149,11 +150,17 @@ internal fun TripScreen(
     val activeSnapshot = tracking?.takeIf {
         it.trainNumber == trip.trainNumber && it.serviceDate == trip.serviceDate
     }
-    val completed = activeSnapshot?.phase == PassengerPhase.ARRIVED ||
-        trip.status.orEmpty().contains("complete", ignoreCase = true) ||
-        trip.status.orEmpty().contains("arrived", ignoreCase = true)
-    val currentStopIndex = if (completed) trip.stops.size else activeSnapshot?.currentStopIndex
-        ?: remember(trip) { inferCurrentStopIndex(trip) }
+    val futureService = trip.isFutureService()
+    val completed = !futureService && (
+        activeSnapshot?.phase == PassengerPhase.ARRIVED ||
+            trip.status.orEmpty().contains("complete", ignoreCase = true) ||
+            trip.status.orEmpty().contains("arrived", ignoreCase = true)
+        )
+    val currentStopIndex = when {
+        futureService -> -1
+        completed -> trip.stops.size
+        else -> activeSnapshot?.currentStopIndex ?: remember(trip) { inferCurrentStopIndex(trip) }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(lifecycleOwner, trip.trainNumber, trip.serviceDate, activeSnapshot?.ticketId) {
@@ -166,7 +173,7 @@ internal fun TripScreen(
         }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -348,6 +355,7 @@ private fun TripHero(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
+                    trip.isFutureService() -> StatusPill(stringResource(R.string.upcoming), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
                     delay == null -> StatusPill(stringResource(R.string.delay_unknown), MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
                     delay > 0 -> StatusPill(
                         stringResource(R.string.minutes_late, delay),
