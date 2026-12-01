@@ -27,6 +27,7 @@ import pt.cpcompanion.model.TicketActivationMethod
 import pt.cpcompanion.model.TicketAutomationState
 import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.isClearlyPastForAutomation
+import pt.cpcompanion.model.isSameImportedJourney
 import pt.cpcompanion.model.isClearlyPastByTimeOnly
 import pt.cpcompanion.model.normalizeCarriage
 import pt.cpcompanion.model.normalizeSeat
@@ -217,13 +218,16 @@ class AppStores(context: Context) {
     }
 
     /**
-     * Merge a repeated SMS/notification import without destroying validation, scheduling, or an
+     * Merge a repeated import without destroying validation, scheduling, or an
      * active tracking state. Validation is requested only when passenger-segment fields changed.
+     * Explicitly reviewed forms may clear optional fields and unresolved station codes.
      */
     @Synchronized
-    fun upsertImportedTicket(imported: Ticket): ImportedTicketUpsertResult {
+    fun upsertImportedTicket(imported: Ticket, replaceOptionalFields: Boolean = false): ImportedTicketUpsertResult {
         val incoming = normalizeTicket(imported)
         val existing = ticket(incoming.id)
+            ?: _tickets.value.singleOrNull { incoming.id in it.importAliases || it.id in incoming.importAliases }
+            ?: _tickets.value.filter { it.isSameImportedJourney(incoming) }.singleOrNull()
         if (existing == null) {
             val isPast = incoming.isClearlyPastForAutomation()
             val saved = upsertTicket(
@@ -243,27 +247,34 @@ class AppStores(context: Context) {
         }
 
         val merged = existing.copy(
+            importAliases = (existing.importAliases + incoming.importAliases + incoming.id) - existing.id,
             trainNumber = incoming.trainNumber,
-            serviceLabel = incoming.serviceLabel ?: existing.serviceLabel,
+            serviceLabel = if (replaceOptionalFields) incoming.serviceLabel else incoming.serviceLabel ?: existing.serviceLabel,
             serviceDate = incoming.serviceDate,
-            originStationCode = incoming.originStationCode.ifBlank { existing.originStationCode },
-            destinationStationCode = incoming.destinationStationCode.ifBlank { existing.destinationStationCode },
+            originStationCode = if (replaceOptionalFields) incoming.originStationCode else incoming.originStationCode.ifBlank { existing.originStationCode },
+            destinationStationCode = if (replaceOptionalFields) incoming.destinationStationCode else incoming.destinationStationCode.ifBlank { existing.destinationStationCode },
             originName = incoming.originName ?: existing.originName,
             destinationName = incoming.destinationName ?: existing.destinationName,
             scheduledDepartureEpochMillis = incoming.scheduledDepartureEpochMillis
                 ?: existing.scheduledDepartureEpochMillis,
             scheduledArrivalEpochMillis = incoming.scheduledArrivalEpochMillis
                 ?: existing.scheduledArrivalEpochMillis,
-            carriage = incoming.carriage ?: existing.carriage,
-            seat = incoming.seat ?: existing.seat,
+            carriage = if (replaceOptionalFields) incoming.carriage else incoming.carriage ?: existing.carriage,
+            seat = if (replaceOptionalFields) incoming.seat else incoming.seat ?: existing.seat,
             reference = incoming.reference ?: existing.reference,
             source = incoming.source,
             direction = incoming.direction ?: existing.direction,
             sourceMessageId = incoming.sourceMessageId ?: existing.sourceMessageId,
             createdAtEpochMillis = minOf(existing.createdAtEpochMillis, incoming.createdAtEpochMillis),
         )
-        val materialChanged = importedTicketFingerprint(existing) != importedTicketFingerprint(merged)
-        if (!materialChanged) return ImportedTicketUpsertResult(existing, changed = false, requiresValidation = false)
+        val materialChanged = importedTicketFingerprint(existing) != importedTicketFingerprint(merged) ||
+            (replaceOptionalFields && existing.serviceLabel != merged.serviceLabel)
+        if (!materialChanged) {
+            val saved = if (merged.importAliases != existing.importAliases) {
+                upsertTicket(existing.copy(importAliases = merged.importAliases))
+            } else existing
+            return ImportedTicketUpsertResult(saved, changed = false, requiresValidation = false)
+        }
 
         val normalizedMerged = normalizeTicket(merged)
         val shouldValidate = normalizedMerged.automaticTrackingEnabled && !normalizedMerged.isClearlyPastForAutomation()

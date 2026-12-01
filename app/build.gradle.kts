@@ -127,6 +127,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.pdfbox.android) {
+        // Ticket import reads text only; public-key encryption and signatures are unsupported.
+        exclude(group = "org.bouncycastle")
+    }
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

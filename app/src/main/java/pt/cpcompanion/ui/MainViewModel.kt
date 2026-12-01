@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import pt.cpcompanion.AppContainer
 import pt.cpcompanion.R
 import pt.cpcompanion.automation.TicketActivationLauncher
@@ -56,6 +58,12 @@ import pt.cpcompanion.tracking.TrainTrackingService
 import pt.cpcompanion.worker.SmsInboxSyncScheduler
 import pt.cpcompanion.worker.TicketReminderScheduler
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.pdf.PdfTicketDraft
+import pt.cpcompanion.pdf.PdfTicketLimitException
+import pt.cpcompanion.pdf.PdfTicketReader
+import pt.cpcompanion.pdf.PdfTicketProtectedException
+import pt.cpcompanion.pdf.PdfTicketReviewState
+import pt.cpcompanion.data.SecureStorage
 
 private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> = try {
     Result.success(block())
@@ -94,6 +102,9 @@ data class MainUiState(
     val smsImportSettings: SmsImportSettings = SmsImportSettings(),
     val favoriteStationCodes: Set<String> = emptySet(),
     val smsImporting: Boolean = false,
+    val pdfImporting: Boolean = false,
+    val pendingPdfTickets: List<PdfTicketDraft> = emptyList(),
+    val pdfReviewIndex: Int = 0,
     val canGoBack: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val exactAlarmAllowed: Boolean = true,
@@ -115,12 +126,18 @@ class MainViewModel(
     private val container: AppContainer,
     private val savedStateHandle: SavedStateHandle,
 ) : AndroidViewModel(application) {
+    private val pdfReviewStorage = SecureStorage(application)
+    private val restoredPdfReview = savedStateHandle.get<String>(KEY_PDF_REVIEW)?.let { encrypted ->
+        runCatching {
+            Json.decodeFromString<PdfTicketReviewState>(pdfReviewStorage.decryptPayload(encrypted))
+        }.getOrNull()
+    }?.takeIf { it.drafts.isNotEmpty() && it.index in it.drafts.indices }
     private val backStack = ArrayDeque<AppScreen>().apply {
         savedStateHandle.get<ArrayList<String>>(KEY_BACK_STACK)
             ?.mapNotNull(::decodeScreen)
             ?.forEach(::addLast)
     }
-    private val restoredScreen = savedStateHandle.get<String>(KEY_SCREEN)
+    private val restoredScreen = if (restoredPdfReview != null) AppScreen.Tickets else savedStateHandle.get<String>(KEY_SCREEN)
         ?.let(::decodeScreen)
         ?: AppScreen.Home
     private val _state = MutableStateFlow(
@@ -128,6 +145,8 @@ class MainViewModel(
             screen = restoredScreen,
             stationBoardDate = savedStateHandle.get<String>(KEY_STATION_BOARD_DATE) ?: LocalDate.now().toString(),
             canGoBack = hasBackDestination(restoredScreen),
+            pendingPdfTickets = restoredPdfReview?.drafts.orEmpty(),
+            pdfReviewIndex = restoredPdfReview?.index ?: 0,
         ),
     )
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -447,6 +466,70 @@ class MainViewModel(
                 }
             _state.value = _state.value.copy(smsImporting = false)
         }
+    }
+
+    fun importTicketPdf(uri: Uri) {
+        if (_state.value.pdfImporting || _state.value.pendingPdfTickets.isNotEmpty()) {
+            showMessage(string(R.string.pdf_finish_review_first))
+            return
+        }
+        _state.value = _state.value.copy(pdfImporting = true)
+        navigate(AppScreen.Tickets)
+        viewModelScope.launch {
+            try {
+                container.stores.awaitReady()
+                val drafts = withContext(Dispatchers.IO) { PdfTicketReader(getApplication()).read(uri) }
+                setPdfReview(drafts, 0)
+                _state.value = _state.value.copy(
+                    message = if (drafts.isEmpty()) string(R.string.pdf_no_ticket_found) else null,
+                )
+                if (drafts.isNotEmpty()) navigate(AppScreen.Tickets)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: PdfTicketProtectedException) {
+                showMessage(string(R.string.pdf_password_protected))
+            } catch (_: PdfTicketLimitException) {
+                showMessage(string(R.string.pdf_too_large))
+            } catch (_: Exception) {
+                showMessage(string(R.string.pdf_read_failed))
+            } finally {
+                _state.value = _state.value.copy(pdfImporting = false)
+            }
+        }
+    }
+
+    fun dismissPdfReview() {
+        setPdfReview(emptyList(), 0)
+    }
+
+    fun updatePdfReview(drafts: List<PdfTicketDraft>, index: Int) {
+        if (drafts.map { it.id } != _state.value.pendingPdfTickets.map { it.id } || index !in drafts.indices) return
+        setPdfReview(drafts, index)
+    }
+
+    private fun setPdfReview(drafts: List<PdfTicketDraft>, index: Int) {
+        if (drafts.isEmpty()) savedStateHandle.remove<String>(KEY_PDF_REVIEW)
+        else savedStateHandle[KEY_PDF_REVIEW] = pdfReviewStorage.encryptPayload(
+            Json.encodeToString(PdfTicketReviewState(drafts, index)),
+        )
+        _state.value = _state.value.copy(pendingPdfTickets = drafts, pdfReviewIndex = index)
+    }
+
+    fun confirmPdfTickets(reviewed: List<PdfTicketDraft>) {
+        val pending = _state.value.pendingPdfTickets
+        if (pending.isEmpty() || reviewed.map { it.id } != pending.map { it.id } || reviewed.any { !it.isValid }) return
+        // Parsing only produces drafts. Persistence and scheduling start after the final confirmation.
+        val tickets = reviewed.map {
+            container.smsTicketImporter.resolveTicketStations(it.toTicket(), _state.value.stations)
+        }
+        tickets.forEach { ticket ->
+            // A confirmed form may intentionally clear carriage/seat values. Re-imports retain
+            // existing tracking preferences and avoid duplicate records or unnecessary scheduling.
+            val result = container.stores.upsertImportedTicket(ticket, replaceOptionalFields = true)
+            if (result.requiresValidation) viewModelScope.launch { enrichAndSchedule(result.ticket) }
+        }
+        dismissPdfReview()
+        showMessage(plural(R.plurals.pdf_saved_journeys, tickets.size, tickets.size))
     }
 
     private suspend fun persistSmsImport(result: SmsImportResult, silent: Boolean) {
@@ -802,6 +885,7 @@ class MainViewModel(
         private const val KEY_SCREEN = "navigation_screen"
         private const val KEY_BACK_STACK = "navigation_back_stack"
         private const val KEY_STATION_BOARD_DATE = "station_board_date"
+        internal const val KEY_PDF_REVIEW = "pdf_ticket_review"
 
         fun factory(application: Application, container: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

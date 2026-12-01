@@ -1,5 +1,5 @@
 Política de privacidade do CP Companion
-Atualizada em 7 de setembro de 2026
+Atualizada em 1 de dezembro de 2026
 
 O CP Companion é uma aplicação Android não oficial. Esta versão não tem servidor do programador, publicidade, ferramentas de análise de utilização ou envio automático de relatórios de falhas.
 
@@ -10,6 +10,10 @@ A aplicação guarda dados das viagens importadas: comboio, data, origem, destin
 O acesso à caixa de SMS é opcional. Com a permissão READ_SMS, cada pesquisa examina uma janela limitada de mensagens recentes (até 2 000), incluindo mensagens que não são da CP, para reconhecer bilhetes localmente. As pesquisas automáticas exigem ativação separada. O texto integral das mensagens é processado em memória e não é arquivado nem enviado. Apenas os campos extraídos do bilhete são guardados. A importação de texto colado ou partilhado pede confirmação.
 
 O acesso às notificações é opcional e corresponde a uma permissão Android abrangente. O Android pode entregar notificações de outras aplicações ao serviço; o CP Companion rejeita as que não pertencem à aplicação de SMS predefinida antes de analisar possíveis bilhetes. Guarda impressões de deduplicação e os campos da viagem, não um arquivo de notificações. O remetente de uma SMS ou notificação não prova criptograficamente a autenticidade de um bilhete.
+
+A importação de PDF lê apenas o documento escolhido no seletor de ficheiros Android ou aberto/partilhado explicitamente com a aplicação. O PDF é processado localmente em memória e os dados de cada viagem são apresentados num formulário editável para confirmação antes de guardar ou agendar qualquer viagem. Cancelar descarta a importação. A aplicação não guarda uma cópia do PDF, o texto integral, a identidade do passageiro ou os dados de pagamento, nem envia o PDF. Abrir ou partilhar um PDF não prova a autenticidade do bilhete.
+
+As alterações às viagens PDF por confirmar e o progresso da revisão são cifrados no estado guardado pelo Android para retomar uma revisão interrompida após a recriação do processo da aplicação. Estes rascunhos são removidos ao cancelar ou confirmar; apenas os bilhetes confirmados entram na base de dados de bilhetes e no agendamento do acompanhamento.
 
 Ligações à rede
 

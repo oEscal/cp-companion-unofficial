@@ -841,6 +841,16 @@
     "pom": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.9.1/okio-jvm-3.9.1.pom"
   },
   {
+    "coordinate": "com.tom-roush:pdfbox-android:2.0.27.0",
+    "licenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "pom": "https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.27.0/pdfbox-android-2.0.27.0.pom"
+  },
+  {
     "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.21",
     "licenses": [
       {

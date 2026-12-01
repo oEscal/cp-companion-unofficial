@@ -1,5 +1,7 @@
 package pt.cpcompanion.ui.feature.tickets
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,12 +73,33 @@ fun TicketsScreen(
     var ticketFilter by rememberSaveable { mutableStateOf(TicketFilter.FUTURE) }
     var pasteSms by remember { mutableStateOf(false) }
     var showInboxDisclosure by remember { mutableStateOf(false) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::importTicketPdf)
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(32.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.import_pdf_ticket), style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.import_pdf_ticket_body))
+                        Button(
+                            onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                            enabled = !state.pdfImporting && state.pendingPdfTickets.isEmpty(),
+                        ) {
+                            Text(stringResource(if (state.pdfImporting) R.string.reading_pdf else R.string.choose_pdf))
+                        }
+                    }
+                }
+            }
             item {
                 Card(
                     shape = RoundedCornerShape(32.dp),
@@ -183,6 +206,19 @@ fun TicketsScreen(
         SmsPasteDialog(
             onDismiss = { pasteSms = false },
             onImport = { text -> importSmsText(text); pasteSms = false },
+        )
+    }
+    if (state.pendingPdfTickets.isNotEmpty()) {
+        PdfTicketReviewDialog(
+            drafts = state.pendingPdfTickets,
+            index = state.pdfReviewIndex,
+            onReviewChanged = viewModel::updatePdfReview,
+            onDismiss = viewModel::dismissPdfReview,
+            onConfirm = { reviewed ->
+                ticketFilter = if (reviewed.any { it.toTicket().isUpcoming() }) TicketFilter.FUTURE else TicketFilter.PAST
+                ticketLimit = 20
+                viewModel.confirmPdfTickets(reviewed)
+            },
         )
     }
     if (showInboxDisclosure) {

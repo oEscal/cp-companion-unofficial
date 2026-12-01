@@ -115,6 +115,7 @@ enum class TicketSource {
     SMS_INBOX,
     SMS_NOTIFICATION,
     SHARED_SMS,
+    PDF,
 }
 
 @Serializable
@@ -226,6 +227,8 @@ data class Ticket(
     val source: TicketSource = TicketSource.MANUAL,
     val direction: TicketDirection? = null,
     val sourceMessageId: String? = null,
+    /** Alternate import IDs retain identity when the same journey arrives as SMS and PDF. */
+    val importAliases: Set<String> = emptySet(),
     val createdAtEpochMillis: Long = System.currentTimeMillis(),
 )
 

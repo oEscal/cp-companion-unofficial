@@ -1,5 +1,5 @@
 CP Companion privacy policy
-Last updated: 7 September 2026
+Last updated: 1 December 2026
 
 CP Companion is an unofficial Android journey companion. It has no developer-operated backend, advertising SDK, analytics SDK, or automatic crash-report upload in this version.
 
@@ -10,6 +10,10 @@ The app saves imported journey details: train and service date, origin and desti
 SMS inbox access is optional. After you grant READ_SMS, an inbox scan examines a bounded recent window (up to 2,000 messages per scan), including non-CP messages, to identify CP ticket formats locally. Automatic inbox scans are separately opt-in. Raw message bodies are processed in memory and are not retained as message archives or uploaded. Parsed ticket fields are saved. Paste/share import asks for confirmation before saving.
 
 Notification-listener access is optional and is a broad Android permission. Android can deliver other apps' notifications to the listener; CP Companion rejects notifications outside the device's default SMS app before parsing candidate ticket text. It keeps deduplication fingerprints and parsed journey fields, not an archive of notifications. Notification and SMS senders are not cryptographic proof that a ticket is authentic.
+
+PDF import reads only the document selected in the Android file picker or explicitly opened/shared with the app. It processes the PDF locally in memory and shows editable journey details for confirmation before saving or scheduling any journey. Cancelling discards the import. The app does not keep a copy of the PDF, its full text, passenger identity, or payment details, and does not upload the PDF. Opening or sharing a PDF does not prove that the ticket is authentic.
+
+Unconfirmed PDF journey edits and review progress are encrypted in Android saved state so an interrupted review can resume after the app process is recreated. These drafts are removed on cancellation or confirmation; only confirmed tickets enter the ticket database and tracking scheduler.
 
 Information sent over the network
 
