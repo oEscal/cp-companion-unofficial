@@ -128,6 +128,7 @@ import pt.cpcompanion.ui.feature.tickets.TicketsScreen
 import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.components.TrainFavoriteButton
 import pt.cpcompanion.ui.theme.trainCardPalette
+import pt.cpcompanion.ui.theme.actionButtonColors
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 internal enum class TripStopVisualState {
@@ -462,18 +463,20 @@ internal fun TripHero(
                 }
             }
             if (ticket == null) {
-                Button(onClick = createTracking, enabled = canSaveSegment) { Text(stringResource(R.string.save_passenger_segment)) }
+                Button(onClick = createTracking, enabled = canSaveSegment, colors = palette.actionButtonColors()) {
+                    Text(stringResource(R.string.save_passenger_segment))
+                }
             } else {
-                OutlinedButton(
+                Button(
                     onClick = trackExisting ?: {},
                     enabled = trackExisting != null,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.content),
+                    colors = palette.actionButtonColors(),
                 ) { Text(stringResource(R.string.track_now)) }
             }
-            OutlinedButton(
+            Button(
                 onClick = favoriteTrip,
                 enabled = trip.stops.size >= 2,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.content),
+                colors = palette.actionButtonColors(),
             ) { Text(stringResource(R.string.favorite_trip_action)) }
         }
     }

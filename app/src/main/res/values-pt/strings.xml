@@ -35,9 +35,7 @@
     <string name="paste_sms">Colar SMS</string>
     <string name="check_cp_sms">Verificar SMS da CP</string>
     <string name="checking">A verificar…</string>
-    <string name="import_pdf_ticket">Importar bilhete PDF</string>
-    <string name="import_pdf_ticket_body">Escolha um bilhete da CP nos seus ficheiros. Reveja e edite cada viagem antes de guardar, incluindo os dois sentidos de um bilhete de ida e volta.</string>
-    <string name="choose_pdf">Escolher PDF</string>
+    <string name="import_pdf_ticket">Importar PDF</string>
     <string name="reading_pdf">A ler PDF…</string>
     <string name="review_pdf_journey">Rever viagem %1$d de %2$d</string>
     <string name="review_pdf_journey_body">Estas informações estão corretas? Edite os dados abaixo. Nada é guardado até confirmar todas as viagens. As viagens futuras válidas ativam o acompanhamento automático.</string>
@@ -65,8 +63,7 @@
         <item quantity="many">Guardadas %1$d viagens do PDF.</item>
         <item quantity="other">Guardadas %1$d viagens do PDF.</item>
     </plurals>
-    <string name="import_cp_ticket_sms">Importar SMS de bilhete da CP</string>
-    <string name="import_cp_ticket_sms_body">Verifique a caixa de SMS ou cole ou partilhe uma mensagem de bilhete. Cada trajeto válido é agendado automaticamente.</string>
+    <string name="import_cp_ticket_sms">Importar SMS</string>
     <string name="no_tickets_body">Importe um PDF ou SMS da CP ou adicione manualmente um trajeto. Os bilhetes de ida e volta criam um bilhete agendado de forma independente para cada viagem.</string>
     <string name="read_cp_ticket_sms">Ler SMS de bilhete da CP</string>
     <string name="read_cp_ticket_sms_disclosure">A aplicação lê mensagens SMS locais apenas para identificar bilhetes da CP e criar viagens. O conteúdo é processado no dispositivo e não é enviado.</string>

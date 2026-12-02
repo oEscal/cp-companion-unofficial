@@ -1,6 +1,8 @@
 package pt.cpcompanion.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -8,6 +10,12 @@ import pt.cpcompanion.R
 import pt.cpcompanion.domain.TrainType
 
 internal data class TrainCardPalette(val container: Color, val content: Color)
+
+@Composable
+internal fun TrainCardPalette.actionButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = content,
+    contentColor = container,
+)
 
 @Composable
 internal fun trainCardPalette(code: String? = null, name: String? = null): TrainCardPalette {

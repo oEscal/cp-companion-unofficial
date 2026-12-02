@@ -11,6 +11,7 @@ Beta pre-release v1.0.1-beta.3 of CP Companion, an unofficial Android companion 
 - Choose the service date directly on a train page, including when a timetable is unavailable for the selected date, without changing saved tickets.
 - Star trains from search results, station boards, or train pages. Starred trains are saved across app restarts and appear alongside starred stations in search.
 - Save favorite trips with a train and specific origin/destination stations, independently of whole-train stars. Reuse them on any date from search, edit their endpoints, and prefill a passenger segment without automatically starting tracking.
+- Give train action buttons a contrasting fill and replace the ticket import cards with compact PDF/SMS buttons side by side. The SMS menu offers inbox scanning and pasting.
 
 ### Install
 Requires Android 11 or newer.

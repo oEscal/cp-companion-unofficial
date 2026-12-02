@@ -2,14 +2,17 @@ package pt.cpcompanion.ui.feature.tickets
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -18,8 +21,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -58,6 +65,7 @@ import pt.cpcompanion.ui.departureTimingLabel
 import pt.cpcompanion.ui.isUpcoming
 import pt.cpcompanion.ui.labelPrefix
 import pt.cpcompanion.ui.theme.trainCardPalette
+import pt.cpcompanion.ui.theme.actionButtonColors
 
 private enum class TicketFilter { FUTURE, PAST }
 
@@ -85,50 +93,14 @@ fun TicketsScreen(
             scrollToTopBottomPadding = 100.dp,
         ) {
             item {
-                Card(
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.import_pdf_ticket), style = MaterialTheme.typography.headlineSmall)
-                        Text(stringResource(R.string.import_pdf_ticket_body))
-                        Button(
-                            onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
-                            enabled = !state.pdfImporting && state.pendingPdfTickets.isEmpty(),
-                        ) {
-                            Text(stringResource(if (state.pdfImporting) R.string.reading_pdf else R.string.choose_pdf))
-                        }
-                    }
-                }
-            }
-            item {
-                Card(
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.import_cp_ticket_sms), style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            stringResource(R.string.import_cp_ticket_sms_body),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { showInboxDisclosure = true }, enabled = !state.smsImporting) {
-                                Text(if (state.smsImporting) stringResource(R.string.checking) else stringResource(R.string.check_cp_sms))
-                            }
-                            OutlinedButton(
-                                onClick = { pasteSms = true },
-                                enabled = !state.smsImporting,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .72f)),
-                            ) { Text(stringResource(R.string.paste_sms)) }
-                        }
-                    }
-                }
+                TicketImportActions(
+                    pdfImporting = state.pdfImporting,
+                    pdfEnabled = !state.pdfImporting && state.pendingPdfTickets.isEmpty(),
+                    smsImporting = state.smsImporting,
+                    importPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
+                    checkSms = { showInboxDisclosure = true },
+                    pasteSms = { pasteSms = true },
+                )
             }
             val today = LocalDate.now()
             val filteredTickets = state.tickets.filter {
@@ -239,6 +211,51 @@ fun TicketsScreen(
 }
 
 @Composable
+private fun TicketImportActions(
+    pdfImporting: Boolean,
+    pdfEnabled: Boolean,
+    smsImporting: Boolean,
+    importPdf: () -> Unit,
+    checkSms: () -> Unit,
+    pasteSms: () -> Unit,
+) {
+    var smsMenuExpanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FilledTonalButton(
+            onClick = importPdf,
+            enabled = pdfEnabled,
+            contentPadding = PaddingValues(16.dp, 12.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp),
+        ) {
+            Text(stringResource(if (pdfImporting) R.string.reading_pdf else R.string.import_pdf_ticket), textAlign = TextAlign.Center)
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            FilledTonalButton(
+                onClick = { smsMenuExpanded = true },
+                enabled = !smsImporting,
+                contentPadding = PaddingValues(16.dp, 12.dp),
+                modifier = Modifier.fillMaxSize().heightIn(min = 56.dp),
+            ) {
+                Text(stringResource(if (smsImporting) R.string.checking else R.string.import_cp_ticket_sms), textAlign = TextAlign.Center)
+            }
+            DropdownMenu(expanded = smsMenuExpanded && !smsImporting, onDismissRequest = { smsMenuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.check_cp_sms)) },
+                    onClick = { smsMenuExpanded = false; checkSms() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.paste_sms)) },
+                    onClick = { smsMenuExpanded = false; pasteSms() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TicketCard(
     ticket: Ticket,
     onOpen: () -> Unit,
@@ -315,10 +332,9 @@ private fun TicketCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!ticket.isPastPassengerSegment()) {
-                    OutlinedButton(
+                    Button(
                         onClick = onTrack,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
-                        border = BorderStroke(1.dp, contentColor.copy(alpha = .7f)),
+                        colors = palette.actionButtonColors(),
                     ) { Text(stringResource(R.string.track_now)) }
                 }
                 TextButton(

@@ -35,9 +35,7 @@
     <string name="paste_sms">Paste SMS</string>
     <string name="check_cp_sms">Check CP SMS</string>
     <string name="checking">Checking…</string>
-    <string name="import_pdf_ticket">Import a PDF ticket</string>
-    <string name="import_pdf_ticket_body">Choose a CP ticket from your files. Review and edit every journey before saving, including both directions of a return ticket.</string>
-    <string name="choose_pdf">Choose PDF</string>
+    <string name="import_pdf_ticket">Import PDF</string>
     <string name="reading_pdf">Reading PDF…</string>
     <string name="review_pdf_journey">Review journey %1$d of %2$d</string>
     <string name="review_pdf_journey_body">Is this information correct? Edit any details below. Nothing is saved until you confirm all journeys. Valid future journeys enable automatic tracking.</string>
@@ -64,8 +62,7 @@
         <item quantity="one">Saved %1$d journey from the PDF.</item>
         <item quantity="other">Saved %1$d journeys from the PDF.</item>
     </plurals>
-    <string name="import_cp_ticket_sms">Import CP ticket SMS</string>
-    <string name="import_cp_ticket_sms_body">Check the inbox, or paste or share a ticket SMS. Every valid imported leg is scheduled automatically.</string>
+    <string name="import_cp_ticket_sms">Import SMS</string>
     <string name="no_tickets_body">Import a CP PDF or SMS, or add a passenger segment manually. Return tickets create one independently scheduled ticket for each journey.</string>
     <string name="read_cp_ticket_sms">Read CP ticket SMS</string>
     <string name="read_cp_ticket_sms_disclosure">The app reads local SMS messages only to identify CP ticket messages and create passenger journeys. Message bodies are processed on the device and are not uploaded.</string>

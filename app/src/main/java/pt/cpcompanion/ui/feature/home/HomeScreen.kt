@@ -123,6 +123,7 @@ import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 import pt.cpcompanion.ui.theme.TrainCardPalette
 import pt.cpcompanion.ui.theme.trainCardPalette
+import pt.cpcompanion.ui.theme.actionButtonColors
 
 @Composable
 internal fun HomeScreen(
@@ -233,12 +234,9 @@ private fun UpcomingHero(ticket: Ticket?, navigate: (AppScreen) -> Unit, startTr
                     MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = { startTracking(ticket) },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = palette.content,
-                        ),
-                        border = BorderStroke(1.dp, palette.content.copy(alpha = .72f)),
+                        colors = palette.actionButtonColors(),
                     ) { Text(stringResource(R.string.track_now)) }
                     Button(onClick = { navigate(AppScreen.TripScreen(ticket.trainNumber, ticket.serviceDate, ticket.id)) }) {
                         Text(stringResource(R.string.trip))
