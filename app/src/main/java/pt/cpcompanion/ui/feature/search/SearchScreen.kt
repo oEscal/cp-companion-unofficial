@@ -122,6 +122,8 @@ import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
 import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
+import pt.cpcompanion.ui.components.TrainFavoriteButton
+import pt.cpcompanion.ui.theme.trainCardPalette
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 @Composable
@@ -161,20 +163,20 @@ internal fun SearchScreen(
             ).take(40)
         }
     }
-    val trains by produceState(initialValue = emptyList<TrainServiceEntry>(), state.trains, normalized) {
+    val trains by produceState(initialValue = emptyList<TrainServiceEntry>(), state.trains, state.favoriteTrainNumbers, normalized) {
         value = withContext(Dispatchers.Default) {
-            if (normalized.isBlank()) {
-                emptyList()
-            } else {
-                state.trains.asSequence()
-                    .filter { it.searchText.contains(normalized) }
-                    .sortedWith(
-                        compareByDescending<TrainServiceEntry> { it.trainNumber == normalized }
-                            .thenBy { it.trainNumber.toLongOrNull() ?: Long.MAX_VALUE },
-                    )
-                    .take(40)
-                    .toList()
-            }
+            state.trains.asSequence()
+                .filter {
+                    if (normalized.isBlank()) it.trainNumber in state.favoriteTrainNumbers
+                    else it.searchText.contains(normalized)
+                }
+                .sortedWith(
+                    compareByDescending<TrainServiceEntry> { it.trainNumber == normalized }
+                        .thenByDescending { it.trainNumber in state.favoriteTrainNumbers }
+                        .thenBy { it.trainNumber.toLongOrNull() ?: Long.MAX_VALUE },
+                )
+                .take(40)
+                .toList()
         }
     }
 
@@ -237,13 +239,18 @@ internal fun SearchScreen(
                 )
             }
         }
-        if (!stationsOnly && normalized.isNotBlank()) {
-            item { SectionHeader(stringResource(R.string.trains), trains.size) }
+        if (!stationsOnly) {
+            item { SectionHeader(stringResource(if (normalized.isBlank()) R.string.starred_trains else R.string.trains), trains.size) }
             items(trains, key = { it.key }) { train ->
-                TrainResult(train) {
-                    val date = LocalDate.parse(serviceDate)
-                    navigate(AppScreen.TripScreen(train.trainNumber, date.toString()))
-                }
+                TrainResult(
+                    train = train,
+                    favorite = train.trainNumber in state.favoriteTrainNumbers,
+                    onToggleFavorite = { viewModel.toggleFavoriteTrain(train.trainNumber) },
+                    onClick = {
+                        val date = LocalDate.parse(serviceDate)
+                        navigate(AppScreen.TripScreen(train.trainNumber, date.toString()))
+                    },
+                )
             }
         }
         if (normalized.isNotBlank() && !state.catalogLoading && stations.isEmpty() && trains.isEmpty()) {
@@ -297,14 +304,15 @@ private fun StationResult(
 }
 
 @Composable
-private fun TrainResult(train: TrainServiceEntry, onClick: () -> Unit) {
+private fun TrainResult(train: TrainServiceEntry, favorite: Boolean, onToggleFavorite: () -> Unit, onClick: () -> Unit) {
     val defaultTrainName = stringResource(R.string.train)
     val unknownOrigin = stringResource(R.string.unknown_origin)
     val unknownDestination = stringResource(R.string.unknown_destination)
+    val palette = trainCardPalette(train.serviceCode, train.serviceName)
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        colors = CardDefaults.cardColors(containerColor = palette.container, contentColor = palette.content),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -324,9 +332,10 @@ private fun TrainResult(train: TrainServiceEntry, onClick: () -> Unit) {
                         train.origin?.name ?: unknownOrigin,
                         train.destination?.name ?: unknownDestination,
                     ),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .76f),
+                    color = palette.content.copy(alpha = .76f),
                 )
             }
+            TrainFavoriteButton(train.trainNumber, favorite, onToggleFavorite)
         }
     }
 }

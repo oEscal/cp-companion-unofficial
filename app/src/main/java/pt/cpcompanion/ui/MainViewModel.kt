@@ -98,6 +98,7 @@ data class MainUiState(
     val message: String? = null,
     val smsImportSettings: SmsImportSettings = SmsImportSettings(),
     val favoriteStationCodes: Set<String> = emptySet(),
+    val favoriteTrainNumbers: Set<String> = emptySet(),
     val smsImporting: Boolean = false,
     val pdfImporting: Boolean = false,
     val pendingPdfTickets: List<PdfTicketDraft> = emptyList(),
@@ -214,6 +215,11 @@ class MainViewModel(
             }
         }
         viewModelScope.launch {
+            container.stores.favoriteTrainNumbers.collectLatest {
+                _state.value = _state.value.copy(favoriteTrainNumbers = it)
+            }
+        }
+        viewModelScope.launch {
             container.stores.themeMode.collectLatest { _state.value = _state.value.copy(themeMode = it) }
         }
         refreshAutomationCapabilities()
@@ -320,6 +326,21 @@ class MainViewModel(
 
     fun toggleFavoriteStation(stationCode: String) {
         container.stores.toggleFavoriteStation(stationCode)
+    }
+
+    fun toggleFavoriteTrain(trainNumber: String) {
+        viewModelScope.launch {
+            container.stores.awaitReady()
+            container.stores.toggleFavoriteTrain(trainNumber)
+        }
+    }
+
+    fun setTripDate(value: String) {
+        val date = runCatching { LocalDate.parse(value) }.getOrNull() ?: return
+        val screen = _state.value.screen as? AppScreen.TripScreen ?: return
+        if (screen.date == date.toString()) return
+        // Change the displayed service rather than changing the saved ticket or adding a back-stack entry.
+        showScreen(screen.copy(date = date.toString(), ticketId = null))
     }
 
     fun setBoardDepartures(departures: Boolean) {

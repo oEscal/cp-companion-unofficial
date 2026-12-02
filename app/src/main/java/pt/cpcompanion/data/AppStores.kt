@@ -74,6 +74,9 @@ class AppStores(context: Context) {
     private val _favoriteStationCodes = MutableStateFlow<Set<String>>(emptySet())
     val favoriteStationCodes: StateFlow<Set<String>> = _favoriteStationCodes.asStateFlow()
 
+    private val _favoriteTrainNumbers = MutableStateFlow<Set<String>>(emptySet())
+    val favoriteTrainNumbers: StateFlow<Set<String>> = _favoriteTrainNumbers.asStateFlow()
+
     private val initialTrackingSnapshots: Map<String, TrackingSnapshot> =
         secure.get(KEY_TRACKING_SESSIONS)?.let { encoded ->
             runCatching {
@@ -154,12 +157,15 @@ class AppStores(context: Context) {
             KEY_NOTIFICATION_IMPORT_FINGERPRINTS,
             KEY_NOTIFICATION_IMPORT_FINGERPRINTS,
         ).orEmpty().lineSequence().map(String::trim).filter(String::isNotBlank).toList()
+        val loadedFavoriteTrains = preferences.readString(KEY_FAVORITE_TRAINS)
+            .orEmpty().split(',').map(String::trim).filter(String::isNotBlank).toSet()
 
         synchronized(this) {
             _tickets.value = loadedTickets
             _smsImportSettings.value = loadedSms
             _themeMode.value = loadedTheme
             _favoriteStationCodes.value = loadedFavorites
+            _favoriteTrainNumbers.value = loadedFavoriteTrains
             processedNotificationFingerprints.clear()
             processedNotificationFingerprints.addAll(loadedFingerprints.takeLast(MAX_NOTIFICATION_FINGERPRINTS))
         }
@@ -203,6 +209,16 @@ class AppStores(context: Context) {
         }.toSet()
         _favoriteStationCodes.value = updated
         preferences.writeString(KEY_FAVORITE_STATIONS, updated.sorted().joinToString(","))
+    }
+
+    @Synchronized
+    fun toggleFavoriteTrain(trainNumber: String) {
+        if (trainNumber.isBlank()) return
+        val updated = _favoriteTrainNumbers.value.toMutableSet().apply {
+            if (!add(trainNumber)) remove(trainNumber)
+        }.toSet()
+        _favoriteTrainNumbers.value = updated
+        preferences.writeString(KEY_FAVORITE_TRAINS, updated.sorted().joinToString(","))
     }
 
     @Synchronized
@@ -569,6 +585,7 @@ class AppStores(context: Context) {
         const val KEY_SMS_IMPORT = "sms_import_settings"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_FAVORITE_STATIONS = "favorite_station_codes"
+        const val KEY_FAVORITE_TRAINS = "favorite_train_numbers"
         const val KEY_TRACKING = "tracking"
         const val KEY_TRACKING_SESSIONS = "tracking_sessions_v2"
         const val KEY_ACTIVE_TICKET = "active_ticket"

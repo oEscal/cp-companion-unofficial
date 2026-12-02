@@ -121,6 +121,8 @@ import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
 import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
+import pt.cpcompanion.ui.components.TrainFavoriteButton
+import pt.cpcompanion.ui.theme.trainCardPalette
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 internal enum class TripStopVisualState {
@@ -137,15 +139,21 @@ internal fun TripScreen(
     viewModel: MainViewModel,
     startTracking: (Ticket) -> Unit,
 ) {
+    val screen = state.screen as? AppScreen.TripScreen ?: return
     val trip = state.selectedTrip
     if (trip == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (state.tripLoading) LoadingIndicator() else Text(stringResource(R.string.trip_unavailable))
+        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ServiceDateField(screen.date, viewModel::setTripDate, stringResource(R.string.train_service_date))
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (state.tripLoading) LoadingIndicator() else Text(stringResource(R.string.trip_unavailable))
+            }
         }
         return
     }
-    val existingTicket = state.tickets.firstOrNull { it.id == ticketId }
-    var showTrackingDialog by remember { mutableStateOf(false) }
+    val existingTicket = state.tickets.firstOrNull {
+        it.id == ticketId && it.serviceDate == trip.serviceDate && it.trainNumber == trip.trainNumber
+    }
+    var showTrackingDialog by remember(trip.trainNumber, trip.serviceDate) { mutableStateOf(false) }
     val tracking by viewModel.tracking.collectAsStateWithLifecycle()
     val activeSnapshot = tracking?.takeIf {
         it.trainNumber == trip.trainNumber && it.serviceDate == trip.serviceDate
@@ -178,7 +186,17 @@ internal fun TripScreen(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { TripHero(trip, existingTicket, { showTrackingDialog = true }, existingTicket?.let { { startTracking(it) } }) }
+        item { ServiceDateField(screen.date, viewModel::setTripDate, stringResource(R.string.train_service_date)) }
+        item {
+            TripHero(
+                trip = trip,
+                ticket = existingTicket,
+                favorite = trip.trainNumber in state.favoriteTrainNumbers,
+                onToggleFavorite = { viewModel.toggleFavoriteTrain(trip.trainNumber) },
+                createTracking = { showTrackingDialog = true },
+                trackExisting = existingTicket?.let { { startTracking(it) } },
+            )
+        }
         if (activeSnapshot != null) {
             item {
                 ExpressiveInfoCard(
@@ -312,9 +330,12 @@ internal fun TripScreen(
 private fun TripHero(
     trip: TrainTrip,
     ticket: Ticket?,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     createTracking: () -> Unit,
     trackExisting: (() -> Unit)?,
 ) {
+    val palette = trainCardPalette(trip.serviceCode, trip.serviceName)
     val delay = trip.overallDelayMinutes
     val normalizedStatus = trip.status?.replace('_', ' ')?.lowercase()?.replaceFirstChar { it.uppercase() }
     val (statusContainer, statusContent) = when {
@@ -330,21 +351,21 @@ private fun TripHero(
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = palette.container,
+            contentColor = palette.content,
         ),
         shape = RoundedCornerShape(40.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                stringResource(
-                    R.string.service_train_number,
-                    trip.serviceName ?: stringResource(R.string.train),
-                    trip.trainNumber,
-                ),
-                style = MaterialTheme.typography.displaySmall,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.service_train_number, trip.serviceName ?: stringResource(R.string.train), trip.trainNumber),
+                    style = MaterialTheme.typography.displaySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TrainFavoriteButton(trip.trainNumber, favorite, onToggleFavorite)
+            }
             Text(
                 stringResource(
                     R.string.route_between,
@@ -373,7 +394,7 @@ private fun TripHero(
                 icon = R.drawable.ic_calendar,
             )
             ticket?.let {
-                Text(it.automationStatusLabel(), color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .8f))
+                Text(it.automationStatusLabel(), color = palette.content.copy(alpha = .8f))
                 val seatText = listOfNotNull(
                     it.carriage?.let { c -> stringResource(R.string.carriage_value, c) },
                     it.seat?.let { seat -> stringResource(R.string.seat_value, seat) },
@@ -393,7 +414,7 @@ private fun TripHero(
                 OutlinedButton(
                     onClick = trackExisting ?: {},
                     enabled = trackExisting != null,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.content),
                 ) { Text(stringResource(R.string.track_now)) }
             }
         }

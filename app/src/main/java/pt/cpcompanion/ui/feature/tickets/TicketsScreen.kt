@@ -57,6 +57,7 @@ import pt.cpcompanion.ui.automationStatusLabel
 import pt.cpcompanion.ui.departureTimingLabel
 import pt.cpcompanion.ui.isUpcoming
 import pt.cpcompanion.ui.labelPrefix
+import pt.cpcompanion.ui.theme.trainCardPalette
 
 private enum class TicketFilter { FUTURE, PAST }
 
@@ -245,9 +246,9 @@ private fun TicketCard(
     onAutomaticTrackingChanged: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val outbound = ticket.direction != TicketDirection.RETURN
-    val containerColor = if (outbound) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
-    val contentColor = if (outbound) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+    val palette = trainCardPalette(name = ticket.serviceLabel)
+    val containerColor = palette.container
+    val contentColor = palette.content
     val warningState = ticket.automationState in setOf(
         TicketAutomationState.BLOCKED_NOTIFICATION_PERMISSION,
         TicketAutomationState.BLOCKED_EXACT_ALARM_PERMISSION,
