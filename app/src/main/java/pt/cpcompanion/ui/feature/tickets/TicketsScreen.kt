@@ -17,12 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
@@ -219,7 +218,7 @@ private fun TicketImportActions(
     checkSms: () -> Unit,
     pasteSms: () -> Unit,
 ) {
-    var smsMenuExpanded by remember { mutableStateOf(false) }
+    var showSmsOptions by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -232,26 +231,36 @@ private fun TicketImportActions(
         ) {
             Text(stringResource(if (pdfImporting) R.string.reading_pdf else R.string.import_pdf_ticket), textAlign = TextAlign.Center)
         }
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            FilledTonalButton(
-                onClick = { smsMenuExpanded = true },
-                enabled = !smsImporting,
-                contentPadding = PaddingValues(16.dp, 12.dp),
-                modifier = Modifier.fillMaxSize().heightIn(min = 56.dp),
-            ) {
-                Text(stringResource(if (smsImporting) R.string.checking else R.string.import_cp_ticket_sms), textAlign = TextAlign.Center)
-            }
-            DropdownMenu(expanded = smsMenuExpanded && !smsImporting, onDismissRequest = { smsMenuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.check_cp_sms)) },
-                    onClick = { smsMenuExpanded = false; checkSms() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.paste_sms)) },
-                    onClick = { smsMenuExpanded = false; pasteSms() },
-                )
-            }
+        FilledTonalButton(
+            onClick = { showSmsOptions = true },
+            enabled = !smsImporting,
+            contentPadding = PaddingValues(16.dp, 12.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp),
+        ) {
+            Text(stringResource(if (smsImporting) R.string.checking else R.string.import_cp_ticket_sms), textAlign = TextAlign.Center)
         }
+    }
+    if (showSmsOptions && !smsImporting) {
+        AlertDialog(
+            onDismissRequest = { showSmsOptions = false },
+            title = { Text(stringResource(R.string.import_cp_ticket_sms)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledTonalButton(
+                        onClick = { showSmsOptions = false; checkSms() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.check_cp_sms)) }
+                    FilledTonalButton(
+                        onClick = { showSmsOptions = false; pasteSms() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.paste_sms)) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showSmsOptions = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
     }
 }
 
