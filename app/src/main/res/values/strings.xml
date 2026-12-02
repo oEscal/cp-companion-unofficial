@@ -93,6 +93,15 @@
     <string name="train_service_date">Train service date</string>
     <string name="starred_stations">Starred stations</string>
     <string name="starred_trains">Starred trains</string>
+    <string name="favorite_trips">Favorite trips</string>
+    <string name="favorite_trip">Favorite trip</string>
+    <string name="favorite_trip_action">Add favorite trip</string>
+    <string name="edit_favorite_trip">Edit favorite trip</string>
+    <string name="remove_favorite_trip">Remove favorite trip</string>
+    <string name="remove_favorite_trip_description">Remove favorite trip on train %1$s from %2$s to %3$s</string>
+    <string name="favorite_trip_body">Save this train and these stations for any service date.</string>
+    <string name="favorite_trip_saved">Favorite trip saved</string>
+    <string name="favorite_trip_route_unavailable">These stations are not in this order in the selected date’s timetable. Choose another date or edit the favorite.</string>
     <string name="favorite_train_description">Star train %1$s</string>
     <string name="unfavorite_train_description">Unstar train %1$s</string>
     <string name="train_filters">Filters</string>

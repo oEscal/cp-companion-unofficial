@@ -18,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -105,6 +108,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pt.cpcompanion.R
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.model.FavoriteTrip
 import pt.cpcompanion.domain.isFutureService
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.Station
@@ -119,6 +123,7 @@ import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
+import pt.cpcompanion.model.segmentIndices
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
 import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.components.TrainFavoriteButton
@@ -135,25 +140,43 @@ internal enum class TripStopVisualState {
 @Composable
 internal fun TripScreen(
     state: MainUiState,
-    ticketId: String?,
     viewModel: MainViewModel,
     startTracking: (Ticket) -> Unit,
 ) {
     val screen = state.screen as? AppScreen.TripScreen ?: return
-    val trip = state.selectedTrip
+    val favoriteTrip = state.favoriteTrips.firstOrNull {
+        it.key == screen.favoriteTripKey && it.trainNumber == screen.trainNumber
+    }
+    val waitingForFavorite = screen.favoriteTripKey != null && !state.favoriteTripsLoaded
+    val trip = state.selectedTrip?.takeUnless { waitingForFavorite }
     if (trip == null) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ServiceDateField(screen.date, viewModel::setTripDate, stringResource(R.string.train_service_date))
+            favoriteTrip?.let {
+                FavoriteTripSummary(it, validForDate = null, onEdit = null, onRemove = { viewModel.removeFavoriteTrip(it.key) })
+            }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (state.tripLoading) LoadingIndicator() else Text(stringResource(R.string.trip_unavailable))
+                if (state.tripLoading || waitingForFavorite) LoadingIndicator() else Text(stringResource(R.string.trip_unavailable))
             }
         }
         return
     }
     val existingTicket = state.tickets.firstOrNull {
-        it.id == ticketId && it.serviceDate == trip.serviceDate && it.trainNumber == trip.trainNumber
+        it.id == screen.ticketId && it.serviceDate == trip.serviceDate && it.trainNumber == trip.trainNumber
     }
-    var showTrackingDialog by remember(trip.trainNumber, trip.serviceDate) { mutableStateOf(false) }
+    val favoriteSegment = favoriteTrip?.segmentIn(trip)
+    val canSaveSegment = trip.stops.size >= 2 && (favoriteTrip == null || favoriteSegment != null)
+    val initialOriginCode = favoriteTrip?.origin?.code ?: existingTicket?.originStationCode ?: trip.stops.firstOrNull()?.station?.code
+    val initialDestinationCode = favoriteTrip?.destination?.code ?: existingTicket?.destinationStationCode ?: trip.stops.lastOrNull()?.station?.code
+    val highlightedOriginCode = if (favoriteTrip != null) {
+        favoriteSegment?.let { favoriteTrip.origin.code }
+    } else existingTicket?.originStationCode
+    val highlightedDestinationCode = if (favoriteTrip != null) {
+        favoriteSegment?.let { favoriteTrip.destination.code }
+    } else existingTicket?.destinationStationCode
+    var showTrackingDialog by remember(trip.trainNumber, trip.serviceDate, screen.favoriteTripKey) { mutableStateOf(false) }
+    var showFavoriteDialog by remember(trip.trainNumber, trip.serviceDate, screen.favoriteTripKey) { mutableStateOf(false) }
+    var editingFavorite by remember(trip.trainNumber, trip.serviceDate, screen.favoriteTripKey) { mutableStateOf(false) }
     val tracking by viewModel.tracking.collectAsStateWithLifecycle()
     val activeSnapshot = tracking?.takeIf {
         it.trainNumber == trip.trainNumber && it.serviceDate == trip.serviceDate
@@ -193,9 +216,21 @@ internal fun TripScreen(
                 ticket = existingTicket,
                 favorite = trip.trainNumber in state.favoriteTrainNumbers,
                 onToggleFavorite = { viewModel.toggleFavoriteTrain(trip.trainNumber) },
+                canSaveSegment = canSaveSegment,
                 createTracking = { showTrackingDialog = true },
-                trackExisting = existingTicket?.let { { startTracking(it) } },
+                trackExisting = existingTicket?.takeIf { canSaveSegment }?.let { { startTracking(it) } },
+                favoriteTrip = { editingFavorite = false; showFavoriteDialog = true },
             )
+        }
+        if (favoriteTrip != null) {
+            item {
+                FavoriteTripSummary(
+                    favorite = favoriteTrip,
+                    validForDate = favoriteSegment != null,
+                    onEdit = if (trip.stops.size >= 2) ({ editingFavorite = true; showFavoriteDialog = true }) else null,
+                    onRemove = { viewModel.removeFavoriteTrip(favoriteTrip.key) },
+                )
+            }
         }
         if (activeSnapshot != null) {
             item {
@@ -293,10 +328,10 @@ internal fun TripScreen(
                             color = contentColor.copy(alpha = .84f),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (existingTicket?.originStationCode == stop.station.code) {
+                            if (highlightedOriginCode == stop.station.code) {
                                 StatusPill(stringResource(R.string.your_origin), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
                             }
-                            if (existingTicket?.destinationStationCode == stop.station.code) {
+                            if (highlightedDestinationCode == stop.station.code) {
                                 StatusPill(stringResource(R.string.your_destination), MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
                             }
                         }
@@ -313,9 +348,11 @@ internal fun TripScreen(
         }
     }
 
-    if (showTrackingDialog) {
+    if (showTrackingDialog && canSaveSegment) {
         CreateTrackingTicketDialog(
             trip = trip,
+            initialOriginCode = initialOriginCode,
+            initialDestinationCode = initialDestinationCode,
             onDismiss = { showTrackingDialog = false },
             onCreate = { origin, destination, carriage, seat ->
                 if (viewModel.createTicketForTrip(trip, origin, destination, carriage, seat) != null) {
@@ -324,16 +361,32 @@ internal fun TripScreen(
             },
         )
     }
+    if (showFavoriteDialog) {
+        FavoriteTripDialog(
+            trip = trip,
+            initialOriginCode = initialOriginCode,
+            initialDestinationCode = initialDestinationCode,
+            editing = editingFavorite,
+            onDismiss = { showFavoriteDialog = false },
+            onSave = { origin, destination ->
+                if (viewModel.saveFavoriteTrip(trip, origin, destination, favoriteTrip?.key?.takeIf { editingFavorite })) {
+                    showFavoriteDialog = false
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun TripHero(
+internal fun TripHero(
     trip: TrainTrip,
     ticket: Ticket?,
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
+    canSaveSegment: Boolean,
     createTracking: () -> Unit,
     trackExisting: (() -> Unit)?,
+    favoriteTrip: () -> Unit,
 ) {
     val palette = trainCardPalette(trip.serviceCode, trip.serviceName)
     val delay = trip.overallDelayMinutes
@@ -409,7 +462,7 @@ private fun TripHero(
                 }
             }
             if (ticket == null) {
-                Button(onClick = createTracking) { Text(stringResource(R.string.save_passenger_segment)) }
+                Button(onClick = createTracking, enabled = canSaveSegment) { Text(stringResource(R.string.save_passenger_segment)) }
             } else {
                 OutlinedButton(
                     onClick = trackExisting ?: {},
@@ -417,26 +470,99 @@ private fun TripHero(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.content),
                 ) { Text(stringResource(R.string.track_now)) }
             }
+            OutlinedButton(
+                onClick = favoriteTrip,
+                enabled = trip.stops.size >= 2,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.content),
+            ) { Text(stringResource(R.string.favorite_trip_action)) }
         }
     }
 }
 
 @Composable
-private fun CreateTrackingTicketDialog(
+internal fun FavoriteTripSummary(
+    favorite: FavoriteTrip,
+    validForDate: Boolean?,
+    onEdit: (() -> Unit)?,
+    onRemove: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.favorite_trip), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.route_between, favorite.origin.name, favorite.destination.name))
+            if (validForDate == false) {
+                Text(stringResource(R.string.favorite_trip_route_unavailable), color = MaterialTheme.colorScheme.error)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onEdit ?: {}, enabled = onEdit != null) { Text(stringResource(R.string.edit_favorite_trip)) }
+                TextButton(onClick = onRemove) { Text(stringResource(R.string.remove_favorite_trip)) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FavoriteTripDialog(
     trip: TrainTrip,
+    initialOriginCode: String? = trip.stops.firstOrNull()?.station?.code,
+    initialDestinationCode: String? = trip.stops.lastOrNull()?.station?.code,
+    editing: Boolean = false,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
+    TripSegmentDialog(
+        trip = trip,
+        initialOriginCode = initialOriginCode,
+        initialDestinationCode = initialDestinationCode,
+        title = stringResource(if (editing) R.string.edit_favorite_trip else R.string.favorite_trip_action),
+        body = stringResource(R.string.favorite_trip_body),
+        includeTicketDetails = false,
+        onDismiss = onDismiss,
+        onSave = { origin, destination, _, _ -> onSave(origin, destination) },
+    )
+}
+
+@Composable
+internal fun CreateTrackingTicketDialog(
+    trip: TrainTrip,
+    initialOriginCode: String? = trip.stops.firstOrNull()?.station?.code,
+    initialDestinationCode: String? = trip.stops.lastOrNull()?.station?.code,
     onDismiss: () -> Unit,
     onCreate: (String, String, String, String) -> Unit,
 ) {
-    var selectedOriginCode by rememberSaveable {
-        mutableStateOf<String?>(trip.stops.firstOrNull()?.station?.code)
+    TripSegmentDialog(
+        trip = trip,
+        initialOriginCode = initialOriginCode,
+        initialDestinationCode = initialDestinationCode,
+        title = stringResource(R.string.save_passenger_journey),
+        body = stringResource(R.string.save_passenger_journey_body),
+        includeTicketDetails = true,
+        onDismiss = onDismiss,
+        onSave = onCreate,
+    )
+}
+
+@Composable
+private fun TripSegmentDialog(
+    trip: TrainTrip,
+    initialOriginCode: String?,
+    initialDestinationCode: String?,
+    title: String,
+    body: String,
+    includeTicketDetails: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String) -> Unit,
+) {
+    var selectedOriginCode by rememberSaveable(trip.trainNumber, trip.serviceDate, initialOriginCode, initialDestinationCode) {
+        mutableStateOf(initialOriginCode)
     }
-    var selectedDestinationCode by rememberSaveable {
-        mutableStateOf<String?>(trip.stops.lastOrNull()?.station?.code)
+    var selectedDestinationCode by rememberSaveable(trip.trainNumber, trip.serviceDate, initialOriginCode, initialDestinationCode) {
+        mutableStateOf(initialDestinationCode)
     }
     var carriage by rememberSaveable { mutableStateOf("") }
     var seat by rememberSaveable { mutableStateOf("") }
 
-    val originOptions = trip.stops.dropLast(1).map { stop ->
+    val originOptions = trip.stops.dropLast(1).distinctBy { it.station.code }.map { stop ->
         SearchableDropdownOption(
             key = stop.station.code,
             label = stop.station.name,
@@ -445,7 +571,7 @@ private fun CreateTrackingTicketDialog(
     }
     val originIndex = trip.stops.indexOfFirst { it.station.code == selectedOriginCode }
     val destinationOptions = if (originIndex >= 0) {
-        trip.stops.drop(originIndex + 1).map { stop ->
+        trip.stops.drop(originIndex + 1).distinctBy { it.station.code }.map { stop ->
             SearchableDropdownOption(
                 key = stop.station.code,
                 label = stop.station.name,
@@ -456,34 +582,42 @@ private fun CreateTrackingTicketDialog(
         emptyList()
     }
 
-    LaunchedEffect(selectedOriginCode, destinationOptions) {
-        if (selectedDestinationCode !in destinationOptions.map { it.key }) {
-            selectedDestinationCode = destinationOptions.lastOrNull()?.key
-        }
-    }
+    val validSegment = trip.segmentIndices(selectedOriginCode, selectedDestinationCode) != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.save_passenger_journey)) },
+        title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.save_passenger_journey_body))
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(body)
                 SearchableDropdownField(
                     label = stringResource(R.string.origin_station),
+                    modifier = Modifier.testTag("trip-segment-origin"),
                     selectedKey = selectedOriginCode,
                     options = originOptions,
-                    onSelected = { option -> selectedOriginCode = option?.key },
+                    onSelected = { option ->
+                        selectedOriginCode = option?.key
+                        if (option != null && trip.segmentIndices(selectedOriginCode, selectedDestinationCode) == null) {
+                            selectedDestinationCode = null
+                        }
+                    },
                 )
                 SearchableDropdownField(
                     label = stringResource(R.string.destination_station),
+                    modifier = Modifier.testTag("trip-segment-destination"),
                     selectedKey = selectedDestinationCode,
                     options = destinationOptions,
                     onSelected = { option -> selectedDestinationCode = option?.key },
                     enabled = selectedOriginCode != null && destinationOptions.isNotEmpty(),
                     stateKey = selectedOriginCode,
                 )
-                OutlinedTextField(carriage, { carriage = it }, label = { Text(stringResource(R.string.carriage_optional)) }, singleLine = true)
-                OutlinedTextField(seat, { seat = it }, label = { Text(stringResource(R.string.seat_optional)) }, singleLine = true)
+                if (!validSegment) {
+                    Text(stringResource(R.string.choose_valid_passenger_segment), color = MaterialTheme.colorScheme.error)
+                }
+                if (includeTicketDetails) {
+                    OutlinedTextField(carriage, { carriage = it }, label = { Text(stringResource(R.string.carriage_optional)) }, singleLine = true)
+                    OutlinedTextField(seat, { seat = it }, label = { Text(stringResource(R.string.seat_optional)) }, singleLine = true)
+                }
             }
         },
         confirmButton = {
@@ -491,11 +625,17 @@ private fun CreateTrackingTicketDialog(
                 onClick = {
                     val origin = selectedOriginCode ?: return@Button
                     val destination = selectedDestinationCode ?: return@Button
-                    onCreate(origin, destination, carriage, seat)
+                    onSave(origin, destination, carriage, seat)
                 },
-                enabled = selectedOriginCode != null && selectedDestinationCode != null,
+                enabled = validSegment,
+                modifier = Modifier.testTag(if (includeTicketDetails) "passenger-segment-save" else "favorite-trip-save"),
             ) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(if (includeTicketDetails) "passenger-segment-cancel" else "favorite-trip-cancel"),
+            ) { Text(stringResource(R.string.cancel)) }
+        },
     )
 }

@@ -94,6 +94,15 @@
     <string name="train_service_date">Data de circulação do comboio</string>
     <string name="starred_stations">Estações favoritas</string>
     <string name="starred_trains">Comboios favoritos</string>
+    <string name="favorite_trips">Viagens favoritas</string>
+    <string name="favorite_trip">Viagem favorita</string>
+    <string name="favorite_trip_action">Adicionar viagem aos favoritos</string>
+    <string name="edit_favorite_trip">Editar viagem favorita</string>
+    <string name="remove_favorite_trip">Remover viagem favorita</string>
+    <string name="remove_favorite_trip_description">Remover viagem favorita no comboio %1$s de %2$s para %3$s</string>
+    <string name="favorite_trip_body">Guarde este comboio e estas estações para qualquer data de serviço.</string>
+    <string name="favorite_trip_saved">Viagem favorita guardada</string>
+    <string name="favorite_trip_route_unavailable">Estas estações não aparecem nesta ordem no horário da data selecionada. Escolha outra data ou edite a viagem favorita.</string>
     <string name="favorite_train_description">Adicionar comboio %1$s aos favoritos</string>
     <string name="unfavorite_train_description">Remover comboio %1$s dos favoritos</string>
     <string name="train_filters">Filtros</string>

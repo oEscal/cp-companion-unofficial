@@ -323,9 +323,8 @@ fun TrainTrackerApp(viewModel: MainViewModel) {
                     }
                     composable(ROUTE_TRIP) {
                         val state by viewModel.state.collectAsStateWithLifecycle()
-                        val ticketId = (shell.screen as? AppScreen.TripScreen)?.ticketId
                         ScreenPullToRefresh(state, viewModel) {
-                            TripScreen(state, ticketId, viewModel, ::requestTracking)
+                            TripScreen(state, viewModel, ::requestTracking)
                         }
                     }
                 }

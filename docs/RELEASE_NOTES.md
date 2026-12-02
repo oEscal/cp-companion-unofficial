@@ -10,6 +10,7 @@ Beta pre-release v1.0.1-beta.3 of CP Companion, an unofficial Android companion 
 - Filter station boards by one or more train types and by a time range selected with Android's clock picker. Time ranges use expected times, include delays, and can cross midnight.
 - Choose the service date directly on a train page, including when a timetable is unavailable for the selected date, without changing saved tickets.
 - Star trains from search results, station boards, or train pages. Starred trains are saved across app restarts and appear alongside starred stations in search.
+- Save favorite trips with a train and specific origin/destination stations, independently of whole-train stars. Reuse them on any date from search, edit their endpoints, and prefill a passenger segment without automatically starting tracking.
 
 ### Install
 Requires Android 11 or newer.

@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import pt.cpcompanion.data.db.CpDatabase
 import pt.cpcompanion.data.db.TicketEntity
 import pt.cpcompanion.model.CachedCpFrontendConfig
+import pt.cpcompanion.model.FavoriteTrip
 import pt.cpcompanion.model.SmsImportSettings
 import pt.cpcompanion.model.ThemeMode
 import pt.cpcompanion.model.Ticket
@@ -76,6 +77,9 @@ class AppStores(context: Context) {
 
     private val _favoriteTrainNumbers = MutableStateFlow<Set<String>>(emptySet())
     val favoriteTrainNumbers: StateFlow<Set<String>> = _favoriteTrainNumbers.asStateFlow()
+
+    private val _favoriteTrips = MutableStateFlow<List<FavoriteTrip>>(emptyList())
+    val favoriteTrips: StateFlow<List<FavoriteTrip>> = _favoriteTrips.asStateFlow()
 
     private val initialTrackingSnapshots: Map<String, TrackingSnapshot> =
         secure.get(KEY_TRACKING_SESSIONS)?.let { encoded ->
@@ -159,6 +163,9 @@ class AppStores(context: Context) {
         ).orEmpty().lineSequence().map(String::trim).filter(String::isNotBlank).toList()
         val loadedFavoriteTrains = preferences.readString(KEY_FAVORITE_TRAINS)
             .orEmpty().split(',').map(String::trim).filter(String::isNotBlank).toSet()
+        val loadedFavoriteTrips = preferences.readString(KEY_FAVORITE_TRIPS)?.let { encoded ->
+            runCatching { json.decodeFromString<List<FavoriteTrip>>(encoded).distinctBy { it.key } }.getOrNull()
+        }.orEmpty()
 
         synchronized(this) {
             _tickets.value = loadedTickets
@@ -166,6 +173,7 @@ class AppStores(context: Context) {
             _themeMode.value = loadedTheme
             _favoriteStationCodes.value = loadedFavorites
             _favoriteTrainNumbers.value = loadedFavoriteTrains
+            _favoriteTrips.value = loadedFavoriteTrips
             processedNotificationFingerprints.clear()
             processedNotificationFingerprints.addAll(loadedFingerprints.takeLast(MAX_NOTIFICATION_FINGERPRINTS))
         }
@@ -219,6 +227,27 @@ class AppStores(context: Context) {
         }.toSet()
         _favoriteTrainNumbers.value = updated
         preferences.writeString(KEY_FAVORITE_TRAINS, updated.sorted().joinToString(","))
+    }
+
+    /** Replacing a segment removes the old identity and deduplicates the new one in a single write. */
+    @Synchronized
+    fun saveFavoriteTrip(favorite: FavoriteTrip, previousKey: String? = null) {
+        require(
+            favorite.trainNumber.isNotBlank() && favorite.origin.code.isNotBlank() &&
+                favorite.destination.code.isNotBlank() && favorite.origin.code != favorite.destination.code,
+        )
+        val updated = _favoriteTrips.value.filterNot { it.key == previousKey || it.key == favorite.key } + favorite
+        if (updated == _favoriteTrips.value) return
+        _favoriteTrips.value = updated
+        preferences.writeString(KEY_FAVORITE_TRIPS, json.encodeToString(updated))
+    }
+
+    @Synchronized
+    fun removeFavoriteTrip(key: String) {
+        val updated = _favoriteTrips.value.filterNot { it.key == key }
+        if (updated == _favoriteTrips.value) return
+        _favoriteTrips.value = updated
+        preferences.writeString(KEY_FAVORITE_TRIPS, json.encodeToString(updated))
     }
 
     @Synchronized
@@ -586,6 +615,7 @@ class AppStores(context: Context) {
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_FAVORITE_STATIONS = "favorite_station_codes"
         const val KEY_FAVORITE_TRAINS = "favorite_train_numbers"
+        const val KEY_FAVORITE_TRIPS = "favorite_trips_v1"
         const val KEY_TRACKING = "tracking"
         const val KEY_TRACKING_SESSIONS = "tracking_sessions_v2"
         const val KEY_ACTIVE_TICKET = "active_ticket"
