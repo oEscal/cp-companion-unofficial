@@ -150,12 +150,9 @@ def check_project_invariants() -> None:
         "backup disabled": 'android:allowBackup="false"',
         "cleartext disabled in manifest": 'android:usesCleartextTraffic="false"',
         "cleartext disabled in network policy": 'cleartextTrafficPermitted="false"',
-        "Material 3 Expressive dependency": 'material3 = "1.5.0-alpha29"',
         "version code": "versionCode = 13",
         "version name": 'versionName = "1.0.1-beta.3"',
         "versioned user agent": 'USER_AGENT = "CP-Companion-Android/1.0.1-beta.3"',
-        "Gradle distribution": "gradle-9.8.0-bin.zip",
-        "Gradle checksum": "distributionSha256Sum=bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c",
         "Gradle wrapper invocation": '"$ROOT/gradlew"',
         "private fallback tracking notification": ".setVisibility(NotificationCompat.VISIBILITY_PRIVATE)",
         "private progress tracking notification": ".setVisibility(Notification.VISIBILITY_PRIVATE)",
@@ -167,12 +164,9 @@ def check_project_invariants() -> None:
         "backup disabled": manifest,
         "cleartext disabled in manifest": manifest,
         "cleartext disabled in network policy": network,
-        "Material 3 Expressive dependency": versions,
         "version code": app_build,
         "version name": app_build,
         "versioned user agent": api_client,
-        "Gradle distribution": wrapper,
-        "Gradle checksum": wrapper,
         "Gradle wrapper invocation": build_script,
         "private fallback tracking notification": notification_factory,
         "private progress tracking notification": notification_factory,
@@ -180,6 +174,39 @@ def check_project_invariants() -> None:
     for label, fragment in required_fragments.items():
         if fragment not in haystacks[label]:
             error(f"Project invariant missing: {label}")
+
+    material3_entry = re.search(
+        r"(?m)^androidx-compose-material3\s*=\s*\{([^}]*)\}", versions
+    )
+    material3_valid = False
+    if material3_entry:
+        module = re.search(r"\bmodule\s*=\s*['\"]([^'\"]+)['\"]", material3_entry.group(1))
+        version_ref = re.search(r"\bversion\.ref\s*=\s*['\"]([^'\"]+)['\"]", material3_entry.group(1))
+        if module and module.group(1) == "androidx.compose.material3:material3" and version_ref:
+            version_value = re.search(
+                rf"(?m)^{re.escape(version_ref.group(1))}\s*=\s*['\"]([^'\"]+)['\"]\s*$",
+                versions,
+            )
+            material3_valid = bool(version_value and version_value.group(1).strip())
+    if not material3_valid:
+        error("Project invariant missing: Material 3 Expressive dependency")
+
+    wrapper_properties = {}
+    for raw_line in wrapper.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", "!")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        wrapper_properties[key.strip()] = value.strip().replace(r"\:", ":")
+
+    distribution_url = wrapper_properties.get("distributionUrl", "")
+    if not re.fullmatch(
+        r"https://services\.gradle\.org/distributions/gradle-\d+(?:\.\d+)*(?:-[A-Za-z0-9.]+)?-bin\.zip",
+        distribution_url,
+    ):
+        error("Project invariant missing: Gradle distribution")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", wrapper_properties.get("distributionSha256Sum", "")):
+        error("Project invariant missing: Gradle checksum")
 
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         for action in re.findall(r"uses:\s*([^\s#]+)", path.read_text()):

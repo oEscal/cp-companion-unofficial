@@ -19,4 +19,3 @@ fi
 "$ROOT/gradlew" --project-dir "$ROOT" --no-daemon \
   :app:exportReleaseDependencies :app:testDebugUnitTest :app:lintDebug \
   :app:assembleDebugAndroidTest :app:assembleDebug :app:assembleRelease "$@"
-python3 "$ROOT/tools/generate_notices.py" --check

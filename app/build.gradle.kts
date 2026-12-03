@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.Exec
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,6 +7,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val generatedThirdPartyNoticesAssets = layout.buildDirectory.dir("generated/third-party-notices/assets")
 
 val releaseStorePath = providers.environmentVariable("CP_RELEASE_STORE_FILE").orNull
 val releaseStorePassword = providers.environmentVariable("CP_RELEASE_STORE_PASSWORD").orNull
@@ -61,6 +64,8 @@ android {
         compose = true
     }
 
+    sourceSets.getByName("main").assets.srcDir(generatedThirdPartyNoticesAssets)
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -99,6 +104,25 @@ tasks.register("exportReleaseDependencies") {
             }.sorted().joinToString("\n", postfix = "\n"))
         }
     }
+}
+
+tasks.register<Exec>("generateThirdPartyNotices") {
+    val dependencyReport = layout.buildDirectory.file("reports/release-dependencies.tsv")
+    val generator = rootProject.file("tools/generate_notices.py")
+    val inventory = rootProject.file("docs/third-party/dependencies.json")
+    val generatedNotices = generatedThirdPartyNoticesAssets.map { it.file("third-party-notices.txt") }
+
+    dependsOn("exportReleaseDependencies")
+    inputs.file(dependencyReport)
+    inputs.files(configurations.getByName("releaseRuntimeClasspath"))
+    inputs.file(generator)
+    inputs.file(inventory)
+    outputs.file(generatedNotices)
+    commandLine("python3", generator.absolutePath, "--output", generatedNotices.get().asFile.absolutePath)
+}
+
+tasks.named("preBuild") {
+    dependsOn("generateThirdPartyNotices")
 }
 
 ksp {

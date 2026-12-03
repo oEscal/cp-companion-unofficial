@@ -31,9 +31,9 @@ Preserve coroutine cancellation, bounded parsing/polling, HTTPS host validation,
 
 Versions live in `gradle/libs.versions.toml`; Gradle may select newer transitive versions. Do not assume that the requested Compose version equals the resolved runtime version. Review alpha/beta API changes and the resolved dependency graph.
 
-1. Run `./gradlew :app:exportReleaseDependencies`.
-2. Update `docs/third-party/dependencies.json` for changed coordinates using each artifact's published Maven POM, including inherited licenses. Review embedded notices and any new license text requirements. Do not guess a license from the group name.
-3. Run `python3 tools/generate_notices.py`, then `./build.sh`. This preserves embedded notices and checks every resolved runtime coordinate against the reviewed inventory.
+The build generates the APK's third-party notices from the resolved release runtime. `docs/third-party/dependencies.json` is the reviewed license baseline, not an exact list of current versions: routine version bumps and transitive artifact replacements can use an already-approved license without editing the inventory. The generator checks changed/new artifacts against their published Maven POMs and stops if license metadata is missing or introduces a license not yet approved. Review the dependency's embedded notices and any new license text requirements before adding a new license to the baseline; do not infer a license from the group name.
+
+Run `./gradlew :app:generateThirdPartyNotices` to refresh the generated asset explicitly, or run `./build.sh` for the full local build. The generated notice file lives under `app/build/` and is not committed, avoiding stale generated files and merge conflicts in Dependabot PRs.
 
 Gradle wrapper updates must include `gradlew`, `gradlew.bat`, the wrapper JAR, properties, and the official distribution SHA-256. CI validates the wrapper JAR and requires immutable action commit pins.
 

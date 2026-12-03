@@ -5,10 +5,14 @@ from collections import defaultdict
 import io
 import json
 from pathlib import Path
+import re
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / 'app/src/main/assets/third-party-notices.txt'
+OUTPUT = ROOT / 'app/build/generated/third-party-notices/assets/third-party-notices.txt'
 
 
 def embedded_notices(data: bytes, prefix: str = ''):
@@ -21,21 +25,169 @@ def embedded_notices(data: bytes, prefix: str = ''):
                 yield from embedded_notices(archive.read(name), prefix + name + '!')
 
 
+def module_key(coordinate: str) -> str:
+    parts = coordinate.rsplit(':', 2)
+    if len(parts) != 3:
+        raise ValueError(f'Invalid Maven coordinate: {coordinate}')
+    return ':'.join(parts[:2])
+
+
+def coordinate_parts(coordinate: str) -> tuple[str, str, str]:
+    parts = coordinate.rsplit(':', 2)
+    if len(parts) != 3:
+        raise ValueError(f'Invalid Maven coordinate: {coordinate}')
+    return parts[0], parts[1], parts[2]
+
+
+def license_key(license_item: dict[str, str]) -> str:
+    url = license_item.get('url', '').strip()
+    if url:
+        # Treat HTTP and HTTPS links to the same license document as equivalent.
+        from urllib.parse import urlsplit
+        parsed = urlsplit(url)
+        return f"url:{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
+    return 'name:' + re.sub(r'\s+', ' ', license_item.get('name', '')).strip().casefold()
+
+
+def pom_licenses(data: bytes) -> list[dict[str, str]]:
+    root = ET.fromstring(data)
+
+    def children(parent, name):
+        return [child for child in list(parent) if child.tag.rsplit('}', 1)[-1] == name]
+
+    def child_text(parent, name):
+        values = children(parent, name)
+        return values[0].text.strip() if values and values[0].text else ''
+
+    result = []
+    for licenses_node in children(root, 'licenses'):
+        for item in children(licenses_node, 'license'):
+            name = child_text(item, 'name')
+            url = child_text(item, 'url')
+            if name or url:
+                result.append({'name': name or url, 'url': url})
+    return result
+
+
+def fetch_pom(url: str) -> list[dict[str, str]]:
+    request = urllib.request.Request(url, headers={'User-Agent': 'CP-Companion-notice-generator'})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return pom_licenses(response.read())
+
+
+def versioned_pom_url(entry: dict, coordinate: str) -> str:
+    old_version = coordinate_parts(entry['coordinate'])[2]
+    new_version = coordinate_parts(coordinate)[2]
+    url = entry['pom']
+    if old_version == new_version:
+        return url
+
+    updated = url.replace(f'/{old_version}/', f'/{new_version}/')
+    updated = updated.replace(f'-{old_version}.pom', f'-{new_version}.pom')
+    if updated == url:
+        raise ValueError(f"Cannot construct the updated POM URL for {coordinate} from {url}")
+    return updated
+
+
+def new_module_pom(coordinate: str) -> tuple[str, list[dict[str, str]]]:
+    group, artifact, version = coordinate_parts(coordinate)
+    artifact_path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.pom"
+    bases = (
+        ['https://dl.google.com/dl/android/maven2/', 'https://repo.maven.apache.org/maven2/']
+        if group.startswith('androidx.')
+        else ['https://repo.maven.apache.org/maven2/', 'https://dl.google.com/dl/android/maven2/']
+    )
+    failures = []
+    for base in bases:
+        url = base + artifact_path
+        try:
+            return url, fetch_pom(url)
+        except (urllib.error.URLError, ET.ParseError) as exc:
+            failures.append(f'{url}: {exc}')
+    raise ValueError(f'Could not read the published POM for {coordinate}: ' + '; '.join(failures))
+
+
+def reviewed_metadata(coordinate: str, entry: dict, approved_license_keys: set[str]) -> tuple[list[dict[str, str]], str, str | None]:
+    old_version = coordinate_parts(entry['coordinate'])[2]
+    new_version = coordinate_parts(coordinate)[2]
+    pom_url = versioned_pom_url(entry, coordinate)
+
+    if old_version == new_version:
+        return entry['licenses'], pom_url, entry.get('licenseSource')
+
+    try:
+        current_licenses = fetch_pom(pom_url)
+    except (urllib.error.URLError, ET.ParseError) as exc:
+        raise ValueError(f'Could not verify the license metadata for {coordinate} at {pom_url}: {exc}') from exc
+
+    license_source = entry.get('licenseSource')
+    if not current_licenses and license_source:
+        try:
+            current_licenses = fetch_pom(license_source)
+        except (urllib.error.URLError, ET.ParseError) as exc:
+            raise ValueError(f'Could not verify inherited license metadata for {coordinate} at {license_source}: {exc}') from exc
+
+    if not current_licenses:
+        raise ValueError(f'No license metadata found for updated dependency {coordinate}; review its POM and update docs/third-party/dependencies.json.')
+
+    reviewed = {license_key(item) for item in entry['licenses']}
+    published = {license_key(item) for item in current_licenses}
+    if published != reviewed:
+        raise ValueError(
+            f'License metadata changed for {coordinate}. Reviewed licenses: {entry["licenses"]}; '
+            f'published POM licenses: {current_licenses}. Review docs/third-party/dependencies.json.'
+        )
+    if not published.issubset(approved_license_keys):
+        raise ValueError(f'Unapproved license metadata for {coordinate}; review docs/third-party/dependencies.json.')
+    return current_licenses, pom_url, license_source
+
+
+def unreviewed_module_metadata(coordinate: str, approved_license_keys: set[str]) -> tuple[list[dict[str, str]], str]:
+    try:
+        pom_url, licenses = new_module_pom(coordinate)
+    except (urllib.error.URLError, ET.ParseError) as exc:
+        raise ValueError(f'Could not verify the license metadata for new dependency {coordinate}: {exc}') from exc
+    if not licenses:
+        raise ValueError(f'No license metadata found for new dependency {coordinate} at {pom_url}; review its license before merging.')
+
+    unapproved = [item for item in licenses if license_key(item) not in approved_license_keys]
+    if unapproved:
+        raise ValueError(
+            f'New dependency {coordinate} declares license(s) not yet approved: {unapproved}. '
+            'Review the license and add it to docs/third-party/dependencies.json.'
+        )
+    return licenses, pom_url
+
+
 def generate() -> str:
     metadata = json.loads((ROOT / 'docs/third-party/dependencies.json').read_text())
-    reviewed = {entry['coordinate']: entry for entry in metadata}
+    reviewed = {module_key(entry['coordinate']): entry for entry in metadata}
+    approved_license_keys = {
+        license_key(item)
+        for entry in metadata
+        for item in entry['licenses']
+    }
     artifacts = defaultdict(list)
     for line in (ROOT / 'app/build/reports/release-dependencies.tsv').read_text().splitlines():
         coordinate, filename = line.split('\t', 1)
         artifacts[coordinate].append(Path(filename))
-    if set(reviewed) != set(artifacts):
-        raise ValueError(f'Review dependency licenses and update docs/third-party/dependencies.json. Added: {sorted(set(artifacts)-set(reviewed))}; removed: {sorted(set(reviewed)-set(artifacts))}')
     sections = ['CP Companion — third-party software notices\n\nCopyright and license rights remain with the upstream authors.\nThis inventory covers the resolved release runtime, including transitive libraries.\nDependency metadata and embedded notices follow.']
     embedded = defaultdict(set)
     for coordinate in sorted(artifacts):
-        entry = reviewed[coordinate]
-        if not entry['licenses']: raise ValueError(f'No reviewed license: {coordinate}')
-        sections.append(coordinate + '\n' + '\n'.join(f"{item['name']} — {item['url']}" for item in entry['licenses']) + '\nMetadata: ' + entry['pom'] + ('\nInherited license: ' + entry['licenseSource'] if 'licenseSource' in entry else ''))
+        key = module_key(coordinate)
+        entry = reviewed.get(key)
+        if entry:
+            licenses, pom_url, license_source = reviewed_metadata(coordinate, entry, approved_license_keys)
+        else:
+            licenses, pom_url = unreviewed_module_metadata(coordinate, approved_license_keys)
+            license_source = None
+        if not licenses:
+            raise ValueError(f'No reviewed license: {coordinate}')
+        rendered_licenses = '\n'.join(
+            item['name'] + (f" — {item['url']}" if item.get('url') else '')
+            for item in licenses
+        )
+        sections.append(coordinate + '\n' + rendered_licenses + '\nMetadata: ' + pom_url + ('\nInherited license: ' + license_source if license_source else ''))
         for path in artifacts[coordinate]:
             for name, text in embedded_notices(path.read_bytes()):
                 embedded[text].add(coordinate + ' / ' + name)
@@ -50,15 +202,17 @@ def generate() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--output', type=Path, default=OUTPUT)
     args = parser.parse_args()
     result = generate()
     if args.check:
-        if not OUTPUT.exists() or OUTPUT.read_text() != result:
-            raise SystemExit('Third-party notices are stale. Run python3 tools/generate_notices.py, then rebuild.')
+        if not args.output.exists() or args.output.read_text() != result:
+            raise SystemExit('Generated third-party notices are stale. Rebuild the app to regenerate them.')
         print('Third-party notices match every resolved release dependency.')
     else:
-        OUTPUT.write_text(result)
-        print(f'Wrote {OUTPUT.relative_to(ROOT)}')
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(result)
+        print(f'Wrote {args.output}')
     return 0
 
 
