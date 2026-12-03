@@ -1,6 +1,6 @@
 # CP Companion — Unofficial
 
-**Unofficial Android beta for train journeys in Portugal.** View CP station boards and train details, import journey information from tickets, and follow a journey with an ongoing notification.
+**Unofficial Android app for train journeys in Portugal.** View CP station boards and train details, import journey information from tickets, and follow a journey with an ongoing notification.
 
 CP Companion is an independent, unofficial project. It is not affiliated with, endorsed by, sponsored by, authorized by, or otherwise associated with CP — Comboios de Portugal, E.P.E.
 
@@ -38,39 +38,76 @@ Ongoing trip progress uses an Android Live Update. Ticket-import confirmations a
 
 ![Muted animated preview of the app walkthrough](screenshots/app-walkthrough.gif)
 
-[Watch the full 2-minute walkthrough (MP4)](screenshots/app-walkthrough.mp4)
+[Watch the full walkthrough (MP4)](screenshots/app-walkthrough.mp4)
 
-### Notifications and status-chip screenshots
-
-**Notifications**
+### App screenshots
 
 <table>
   <tr>
-    <th>Early trip tracking</th>
+    <th>Favorites</th>
+    <th>Live station board</th>
+    <th>Saved route</th>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="screenshots/favorite-trips.png"><img src="screenshots/favorite-trips.png" width="210" alt="Search with a starred station, a favorite passenger route, and a starred train"></a>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/station-board.png"><img src="screenshots/station-board.png" width="210" alt="Aveiro departures with delays, platforms, and the optional past-trains filter"></a>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/favorite-route.png"><img src="screenshots/favorite-route.png" width="210" alt="Calling points on a future service date with the saved origin and destination marked"></a>
+    </td>
+  </tr>
+  <tr>
+    <th>PDF review</th>
+    <th>Outbound and return tickets</th>
+    <th>Next journey</th>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="screenshots/pdf-import-review.png"><img src="screenshots/pdf-import-review.png" width="210" alt="Editable review of the first of two journeys imported from a fictional PDF ticket"></a>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/saved-tickets.png"><img src="screenshots/saved-tickets.png" width="210" alt="Fictional outbound and return tickets with independently scheduled automatic tracking"></a>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/home-dashboard.png"><img src="screenshots/home-dashboard.png" width="210" alt="Home dashboard showing the next saved demo journey and its tracking schedule"></a>
+    </td>
+  </tr>
+</table>
+
+### Notifications and status-chip screenshots
+
+**Live Updates**
+
+<table>
+  <tr>
+    <th>During the journey</th>
     <th>Before boarding</th>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="screenshots/live-update-early-journey.png"><img src="screenshots/live-update-early-journey.png" width="210" alt="Live Update around an hour before arrival, showing next stop, delay, platform, carriage, and seat"></a><br>
-      <sub>About an hour before arrival, tracking is already active with the next stop and ticket details, before an approaching-station alert.</sub>
+      <a href="screenshots/live-update-in-trip.png"><img src="screenshots/live-update-in-trip.png" width="360" alt="Live Update for train 133 to Porto Campanhã, showing the next stop, a 16-minute delay, boarding details, and route progress"></a><br>
+      <sub>Expected arrival, live delay, next stop, and passenger details remain visible alongside route progress.</sub>
     </td>
     <td align="center" width="50%">
-      <a href="screenshots/notifications-before-boarding.png"><img src="screenshots/notifications-before-boarding.png" width="210" alt="Live Update and boarding notification"></a><br>
-      <sub>Live Update with platform and seat details; a separate standard notification says boarding is near.</sub>
+      <a href="screenshots/live-update-before-boarding.png"><img src="screenshots/live-update-before-boarding.png" width="360" alt="Live Update before boarding train 133 at Famalicão, with platform, delay, fictional seat details, and intermediate calling-point markers"></a><br>
+      <sub>Tracking before an intermediate boarding station includes earlier calling-point markers and the expected platform.</sub>
     </td>
   </tr>
   <tr>
-    <th>Approaching the destination</th>
-    <th>After arrival</th>
+    <th>Independent journeys</th>
+    <th>Quick access from the status chip</th>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="screenshots/notifications-approaching-destination.png"><img src="screenshots/notifications-approaching-destination.png" width="210" alt="Live Update and approaching-station notification"></a><br>
-      <sub>Live Update with the next-stop countdown and ticket details, alongside a standard approaching-station alert.</sub>
+      <a href="screenshots/live-update-multiple-journeys.png"><img src="screenshots/live-update-multiple-journeys.png" width="360" alt="Two simultaneous Live Updates for independently tracked passenger segments on the same running train"></a><br>
+      <sub>Two demo passenger segments on the same running service retain separate progress, countdowns, and stop controls.</sub>
     </td>
     <td align="center" width="50%">
-      <a href="screenshots/notification-arrived.png"><img src="screenshots/notification-arrived.png" width="210" alt="Standard train-arrival notification"></a><br>
-      <sub>A standard notification confirms the train has arrived.</sub>
+      <a href="screenshots/live-update-status-chip-popup.png"><img src="screenshots/live-update-status-chip-popup.png" width="360" alt="The current Live Update opened from its status-bar chip over the Android home screen"></a><br>
+      <sub>Tap the status chip to inspect the Live Update without opening the app.</sub>
     </td>
   </tr>
 </table>
@@ -88,16 +125,16 @@ Ongoing trip progress uses an Android Live Update. Ticket-import confirmations a
   <tbody>
     <tr>
       <td align="center" width="33%">
-        <a href="screenshots/status-chip-pre-arrival-platform.png"><img src="screenshots/status-chip-pre-arrival-platform.png" width="280" alt="Status chip showing platform 6 and 47 minutes"></a><br>
-        <sub>About an hour before arrival: platform and time to arrival.</sub>
+        <a href="screenshots/status-chip-pre-arrival-platform.png"><img src="screenshots/status-chip-pre-arrival-platform.png" width="280" alt="Current pre-boarding status chip showing platform 1 and 42 minutes until the train reaches the boarding station"></a><br>
+        <sub>Before boarding: platform and countdown to the train reaching the passenger's origin.</sub>
       </td>
       <td align="center" width="33%">
-        <a href="screenshots/status-chip-pre-arrival-seat.png"><img src="screenshots/status-chip-pre-arrival-seat.png" width="280" alt="Status chip showing carriage 24 and seat 93"></a><br>
-        <sub>Five minutes before arrival: carriage and seat numbers.</sub>
+        <a href="screenshots/status-chip-pre-arrival-seat.png"><img src="screenshots/status-chip-pre-arrival-seat.png" width="280" alt="Live boarding-soon status chip showing C2·14 for fictional carriage 2 and seat 14 as train 133 approaches Vila Nova de Gaia - Devesas"></a><br>
+        <sub>As the train approaches the boarding station, carriage and seat replace the countdown.</sub>
       </td>
       <td align="center" width="33%">
-        <a href="screenshots/status-chip-in-trip-countdown.png"><img src="screenshots/status-chip-in-trip-countdown.png" width="280" alt="Status chip showing 96 minutes remaining"></a><br>
-        <sub>Shown five minutes after the trip starts: time to destination; carriage and seat details remain in the ongoing notification.</sub>
+        <a href="screenshots/status-chip-in-trip-countdown.png"><img src="screenshots/status-chip-in-trip-countdown.png" width="280" alt="Current in-journey status chip showing 20 minutes remaining to the passenger's destination"></a><br>
+        <sub>During the journey: countdown to the destination; carriage and seat remain in the Live Update.</sub>
       </td>
     </tr>
   </tbody>
@@ -106,7 +143,7 @@ Ongoing trip progress uses an Android Live Update. Ticket-import confirmations a
 
 ## Install
 
-Requires **Android 11 (API 30) or newer**. Check [Releases](https://github.com/oEscal/my-cp-companion/releases) for a signed beta APK. If no release is listed, build from source; CI artifacts are development builds.
+Requires **Android 11 (API 30) or newer**. Check [Releases](https://github.com/oEscal/my-cp-companion/releases) for a signed APK. If no release is listed, build from source; CI artifacts are development builds.
 
 ### Option 1: Add with Obtainium
 
@@ -122,7 +159,7 @@ Requires **Android 11 (API 30) or newer**. Check [Releases](https://github.com/o
 
 On Android 13 and newer, Android may block notification access as a restricted setting for some installs. If you see a “Restricted setting” warning, open **Settings > Apps > CP Companion > ⋮ > Allow restricted settings**, then return to the Automation tab and enable notification access. Without notification access, automatic detection of CP ticket messages posted by your default SMS app cannot work. Automatic SMS inbox import is separate and requires SMS permission plus explicit opt-in in the Automation tab. See [Google's restricted-settings instructions](https://support.google.com/android/answer/12623953); allow this setting only if you trust the app.
 
-Install future releases over the existing app to preserve journeys. Updates must use the same signing certificate. A debug installation uses a different certificate; uninstalling it to install a release deletes its local data. See [privacy and deletion](PRIVACY.md).
+Install future releases over the existing app to preserve journeys. Updates must use the same signing certificate. Development debug builds use the separate application ID `pt.cpcompanion.preview`, so they can coexist with the release app without changing its data. Each installation keeps its own local data; uninstalling either deletes that installation's data. See [privacy and deletion](PRIVACY.md).
 
 ## Build
 
@@ -163,4 +200,4 @@ Third-party licenses are preserved separately from the maintainer-selected proje
 
 ## Note
 
-This app was built entirely through “vibe coding”: I used AI tools to turn a personal need into something useful as quickly as possible. I tested it for several months, and it has worked for me. It is still beta software and may have problems or miss updates. Use it at your own risk; I cannot guarantee that it will work correctly or take responsibility for issues that result from its use.
+This app was built entirely through “vibe coding”: I used AI tools to turn a personal need into something useful as quickly as possible. I tested it for several months, and it has worked for me. It may still have problems or miss updates. Use it at your own risk; I cannot guarantee that it will work correctly or take responsibility for issues that result from its use.
