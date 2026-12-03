@@ -851,14 +851,14 @@
     "pom": "https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.27.0/pdfbox-android-2.0.27.0.pom"
   },
   {
-    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.4.20",
+    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.4.21",
     "licenses": [
       {
         "name": "Apache-2.0",
         "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     ],
-    "pom": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.4.20/kotlin-stdlib-2.4.20.pom"
+    "pom": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.4.21/kotlin-stdlib-2.4.21.pom"
   },
   {
     "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",

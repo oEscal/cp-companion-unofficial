@@ -345,9 +345,9 @@ com.tom-roush:pdfbox-android:2.0.27.0
 The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
 Metadata: https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.27.0/pdfbox-android-2.0.27.0.pom
 
-org.jetbrains.kotlin:kotlin-stdlib:2.4.20
+org.jetbrains.kotlin:kotlin-stdlib:2.4.21
 Apache-2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
-Metadata: https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.4.20/kotlin-stdlib-2.4.20.pom
+Metadata: https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.4.21/kotlin-stdlib-2.4.21.pom
 
 org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0
 Apache-2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
