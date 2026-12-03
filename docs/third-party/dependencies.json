@@ -730,14 +730,14 @@
     "pom": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.6.2/sqlite-framework-android-2.6.2.pom"
   },
   {
-    "coordinate": "androidx.startup:startup-runtime:1.1.1",
+    "coordinate": "androidx.startup:startup-runtime:1.2.0",
     "licenses": [
       {
         "name": "The Apache Software License, Version 2.0",
         "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     ],
-    "pom": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.pom"
+    "pom": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.2.0/startup-runtime-1.2.0.pom"
   },
   {
     "coordinate": "androidx.tracing:tracing-ktx:1.2.0",
@@ -821,24 +821,24 @@
     "licenseSource": "https://repo.maven.apache.org/maven2/com/google/guava/guava-parent/26.0-android/guava-parent-26.0-android.pom"
   },
   {
-    "coordinate": "com.squareup.okhttp3:okhttp:4.12.0",
+    "coordinate": "com.squareup.okhttp3:okhttp-android:5.5.1",
     "licenses": [
       {
         "name": "The Apache Software License, Version 2.0",
-        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     ],
-    "pom": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.pom"
+    "pom": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp-android/5.5.1/okhttp-android-5.5.1.pom"
   },
   {
-    "coordinate": "com.squareup.okio:okio-jvm:3.9.1",
+    "coordinate": "com.squareup.okio:okio-jvm:3.18.1",
     "licenses": [
       {
         "name": "The Apache Software License, Version 2.0",
         "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
       }
     ],
-    "pom": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.9.1/okio-jvm-3.9.1.pom"
+    "pom": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.18.1/okio-jvm-3.18.1.pom"
   },
   {
     "coordinate": "com.tom-roush:pdfbox-android:2.0.27.0",
@@ -849,26 +849,6 @@
       }
     ],
     "pom": "https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.27.0/pdfbox-android-2.0.27.0.pom"
-  },
-  {
-    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.21",
-    "licenses": [
-      {
-        "name": "The Apache License, Version 2.0",
-        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-      }
-    ],
-    "pom": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.pom"
-  },
-  {
-    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.21",
-    "licenses": [
-      {
-        "name": "The Apache License, Version 2.0",
-        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-      }
-    ],
-    "pom": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.pom"
   },
   {
     "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.4.20",
