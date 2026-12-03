@@ -1,24 +1,30 @@
 package pt.cpcompanion.ui.feature.tickets
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -51,10 +58,13 @@ import pt.cpcompanion.ui.ManualTicketDialog
 import pt.cpcompanion.ui.SectionHeader
 import pt.cpcompanion.ui.SmsPasteDialog
 import pt.cpcompanion.ui.StatusPill
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.automationStatusLabel
 import pt.cpcompanion.ui.departureTimingLabel
 import pt.cpcompanion.ui.isUpcoming
 import pt.cpcompanion.ui.labelPrefix
+import pt.cpcompanion.ui.theme.trainCardPalette
+import pt.cpcompanion.ui.theme.actionButtonColors
 
 private enum class TicketFilter { FUTURE, PAST }
 
@@ -71,39 +81,25 @@ fun TicketsScreen(
     var ticketFilter by rememberSaveable { mutableStateOf(TicketFilter.FUTURE) }
     var pasteSms by remember { mutableStateOf(false) }
     var showInboxDisclosure by remember { mutableStateOf(false) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::importTicketPdf)
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
+        ScrollToTopLazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
+            scrollToTopBottomPadding = 100.dp,
         ) {
             item {
-                Card(
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.import_cp_ticket_sms), style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            stringResource(R.string.import_cp_ticket_sms_body),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { showInboxDisclosure = true }, enabled = !state.smsImporting) {
-                                Text(if (state.smsImporting) stringResource(R.string.checking) else stringResource(R.string.check_cp_sms))
-                            }
-                            OutlinedButton(
-                                onClick = { pasteSms = true },
-                                enabled = !state.smsImporting,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .72f)),
-                            ) { Text(stringResource(R.string.paste_sms)) }
-                        }
-                    }
-                }
+                TicketImportActions(
+                    pdfImporting = state.pdfImporting,
+                    pdfEnabled = !state.pdfImporting && state.pendingPdfTickets.isEmpty(),
+                    smsImporting = state.smsImporting,
+                    importPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
+                    checkSms = { showInboxDisclosure = true },
+                    pasteSms = { pasteSms = true },
+                )
             }
             val today = LocalDate.now()
             val filteredTickets = state.tickets.filter {
@@ -185,6 +181,19 @@ fun TicketsScreen(
             onImport = { text -> importSmsText(text); pasteSms = false },
         )
     }
+    if (state.pendingPdfTickets.isNotEmpty()) {
+        PdfTicketReviewDialog(
+            drafts = state.pendingPdfTickets,
+            index = state.pdfReviewIndex,
+            onReviewChanged = viewModel::updatePdfReview,
+            onDismiss = viewModel::dismissPdfReview,
+            onConfirm = { reviewed ->
+                ticketFilter = if (reviewed.any { it.toTicket().isUpcoming() }) TicketFilter.FUTURE else TicketFilter.PAST
+                ticketLimit = 20
+                viewModel.confirmPdfTickets(reviewed)
+            },
+        )
+    }
     if (showInboxDisclosure) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showInboxDisclosure = false },
@@ -201,6 +210,61 @@ fun TicketsScreen(
 }
 
 @Composable
+private fun TicketImportActions(
+    pdfImporting: Boolean,
+    pdfEnabled: Boolean,
+    smsImporting: Boolean,
+    importPdf: () -> Unit,
+    checkSms: () -> Unit,
+    pasteSms: () -> Unit,
+) {
+    var showSmsOptions by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FilledTonalButton(
+            onClick = importPdf,
+            enabled = pdfEnabled,
+            contentPadding = PaddingValues(16.dp, 12.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp),
+        ) {
+            Text(stringResource(if (pdfImporting) R.string.reading_pdf else R.string.import_pdf_ticket), textAlign = TextAlign.Center)
+        }
+        FilledTonalButton(
+            onClick = { showSmsOptions = true },
+            enabled = !smsImporting,
+            contentPadding = PaddingValues(16.dp, 12.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp),
+        ) {
+            Text(stringResource(if (smsImporting) R.string.checking else R.string.import_cp_ticket_sms), textAlign = TextAlign.Center)
+        }
+    }
+    if (showSmsOptions && !smsImporting) {
+        AlertDialog(
+            onDismissRequest = { showSmsOptions = false },
+            title = { Text(stringResource(R.string.import_cp_ticket_sms)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledTonalButton(
+                        onClick = { showSmsOptions = false; checkSms() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.check_cp_sms)) }
+                    FilledTonalButton(
+                        onClick = { showSmsOptions = false; pasteSms() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.paste_sms)) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showSmsOptions = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
 private fun TicketCard(
     ticket: Ticket,
     onOpen: () -> Unit,
@@ -208,9 +272,9 @@ private fun TicketCard(
     onAutomaticTrackingChanged: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val outbound = ticket.direction != TicketDirection.RETURN
-    val containerColor = if (outbound) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
-    val contentColor = if (outbound) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+    val palette = trainCardPalette(name = ticket.serviceLabel)
+    val containerColor = palette.container
+    val contentColor = palette.content
     val warningState = ticket.automationState in setOf(
         TicketAutomationState.BLOCKED_NOTIFICATION_PERMISSION,
         TicketAutomationState.BLOCKED_EXACT_ALARM_PERMISSION,
@@ -277,10 +341,9 @@ private fun TicketCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!ticket.isPastPassengerSegment()) {
-                    OutlinedButton(
+                    Button(
                         onClick = onTrack,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
-                        border = BorderStroke(1.dp, contentColor.copy(alpha = .7f)),
+                        colors = palette.actionButtonColors(),
                     ) { Text(stringResource(R.string.track_now)) }
                 }
                 TextButton(

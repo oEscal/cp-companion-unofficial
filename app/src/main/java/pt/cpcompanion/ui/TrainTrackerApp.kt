@@ -111,6 +111,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pt.cpcompanion.R
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.domain.isFutureService
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.Station
 import pt.cpcompanion.model.StationBoardEntry
@@ -322,9 +323,8 @@ fun TrainTrackerApp(viewModel: MainViewModel) {
                     }
                     composable(ROUTE_TRIP) {
                         val state by viewModel.state.collectAsStateWithLifecycle()
-                        val ticketId = (shell.screen as? AppScreen.TripScreen)?.ticketId
                         ScreenPullToRefresh(state, viewModel) {
-                            TripScreen(state, ticketId, viewModel, ::requestTracking)
+                            TripScreen(state, viewModel, ::requestTracking)
                         }
                     }
                 }
@@ -800,6 +800,7 @@ internal fun StatusPill(
 }
 
 internal fun inferCurrentStopIndex(trip: TrainTrip, now: Instant = Instant.now()): Int {
+    if (trip.isFutureService(now)) return -1
     trip.lastReportedStationCode?.let { code ->
         val index = trip.stops.indexOfFirst { it.station.code == code }
         if (index >= 0) return index

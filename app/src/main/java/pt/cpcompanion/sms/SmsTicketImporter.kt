@@ -15,6 +15,7 @@ import pt.cpcompanion.model.Station
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketDirection
 import pt.cpcompanion.model.TicketSource
+import pt.cpcompanion.model.smsJourneyImportId
 
 class SmsTicketImporter(
     context: Context,
@@ -265,16 +266,7 @@ class SmsTicketImporter(
     private fun deterministicTicketId(
         reference: String,
         leg: ParsedSmsTicketLeg,
-    ): String {
-        val raw = listOf(
-            "cp-sms",
-            reference,
-            leg.direction.name,
-            leg.serviceDate.toString(),
-            leg.trainNumber,
-        ).joinToString(":")
-        return UUID.nameUUIDFromBytes(raw.toByteArray(StandardCharsets.UTF_8)).toString()
-    }
+    ): String = smsJourneyImportId(reference, leg.direction.name, leg.serviceDate.toString(), leg.trainNumber)
 
     private fun stableId(text: String): String =
         UUID.nameUUIDFromBytes(text.toByteArray(StandardCharsets.UTF_8)).toString()

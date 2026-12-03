@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +107,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import pt.cpcompanion.R
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.model.FavoriteTrip
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.Station
 import pt.cpcompanion.model.StationBoardEntry
@@ -122,6 +122,9 @@ import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
+import pt.cpcompanion.ui.components.TrainFavoriteButton
+import pt.cpcompanion.ui.theme.trainCardPalette
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
 
 @Composable
@@ -161,24 +164,33 @@ internal fun SearchScreen(
             ).take(40)
         }
     }
-    val trains by produceState(initialValue = emptyList<TrainServiceEntry>(), state.trains, normalized) {
+    val trains by produceState(initialValue = emptyList<TrainServiceEntry>(), state.trains, state.favoriteTrainNumbers, normalized) {
         value = withContext(Dispatchers.Default) {
-            if (normalized.isBlank()) {
-                emptyList()
-            } else {
-                state.trains.asSequence()
-                    .filter { it.searchText.contains(normalized) }
-                    .sortedWith(
-                        compareByDescending<TrainServiceEntry> { it.trainNumber == normalized }
-                            .thenBy { it.trainNumber.toLongOrNull() ?: Long.MAX_VALUE },
-                    )
-                    .take(40)
-                    .toList()
-            }
+            state.trains.asSequence()
+                .filter {
+                    if (normalized.isBlank()) it.trainNumber in state.favoriteTrainNumbers
+                    else it.searchText.contains(normalized)
+                }
+                .sortedWith(
+                    compareByDescending<TrainServiceEntry> { it.trainNumber == normalized }
+                        .thenByDescending { it.trainNumber in state.favoriteTrainNumbers }
+                        .thenBy { it.trainNumber.toLongOrNull() ?: Long.MAX_VALUE },
+                )
+                .take(40)
+                .toList()
         }
     }
+    val favoriteTrips = remember(state.favoriteTrips, normalized) {
+        state.favoriteTrips
+            .filter { normalized.isBlank() || it.searchText.contains(normalized) }
+            .sortedWith(
+                compareBy<FavoriteTrip> { it.trainNumber.toLongOrNull() ?: Long.MAX_VALUE }
+                    .thenBy { it.origin.name }
+                    .thenBy { it.destination.name },
+            )
+    }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -237,22 +249,81 @@ internal fun SearchScreen(
                 )
             }
         }
-        if (!stationsOnly && normalized.isNotBlank()) {
-            item { SectionHeader(stringResource(R.string.trains), trains.size) }
-            items(trains, key = { it.key }) { train ->
-                TrainResult(train) {
-                    val date = LocalDate.parse(serviceDate)
-                    navigate(AppScreen.TripScreen(train.trainNumber, date.toString()))
+        if (!stationsOnly) {
+            if (favoriteTrips.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.favorite_trips), favoriteTrips.size) }
+                items(favoriteTrips, key = { "favorite-trip-${it.key}" }) { favorite ->
+                    FavoriteTripResult(
+                        favorite = favorite,
+                        onClick = {
+                            navigate(AppScreen.TripScreen(favorite.trainNumber, serviceDate, favoriteTripKey = favorite.key))
+                        },
+                        onRemove = { viewModel.removeFavoriteTrip(favorite.key) },
+                    )
                 }
             }
+            item { SectionHeader(stringResource(if (normalized.isBlank()) R.string.starred_trains else R.string.trains), trains.size) }
+            items(trains, key = { it.key }) { train ->
+                TrainResult(
+                    train = train,
+                    favorite = train.trainNumber in state.favoriteTrainNumbers,
+                    onToggleFavorite = { viewModel.toggleFavoriteTrain(train.trainNumber) },
+                    onClick = {
+                        val date = LocalDate.parse(serviceDate)
+                        navigate(AppScreen.TripScreen(train.trainNumber, date.toString()))
+                    },
+                )
+            }
         }
-        if (normalized.isNotBlank() && !state.catalogLoading && stations.isEmpty() && trains.isEmpty()) {
+        val hasMatches = (!trainsOnly && stations.isNotEmpty()) ||
+            (!stationsOnly && (trains.isNotEmpty() || favoriteTrips.isNotEmpty()))
+        if (normalized.isNotBlank() && !state.catalogLoading && !hasMatches) {
             item {
                 ExpressiveInfoCard(
                     title = stringResource(R.string.no_search_matches),
                     body = stringResource(R.string.no_search_matches_body),
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun FavoriteTripResult(favorite: FavoriteTrip, onClick: () -> Unit, onRemove: () -> Unit) {
+    val palette = trainCardPalette(favorite.serviceCode, favorite.serviceName)
+    val removeDescription = stringResource(
+        R.string.remove_favorite_trip_description,
+        favorite.trainNumber,
+        favorite.origin.name,
+        favorite.destination.name,
+    )
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.container, contentColor = palette.content),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_train), null, modifier = Modifier.size(30.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.service_train_number, favorite.serviceName ?: stringResource(R.string.train), favorite.trainNumber),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(R.string.route_between, favorite.origin.name, favorite.destination.name),
+                    color = palette.content.copy(alpha = .76f),
+                )
+            }
+            TextButton(
+                onClick = onRemove,
+                modifier = Modifier.semantics { contentDescription = removeDescription },
+                colors = ButtonDefaults.textButtonColors(contentColor = palette.content),
+            ) { Text("★", style = MaterialTheme.typography.headlineSmall) }
         }
     }
 }
@@ -297,14 +368,15 @@ private fun StationResult(
 }
 
 @Composable
-private fun TrainResult(train: TrainServiceEntry, onClick: () -> Unit) {
+private fun TrainResult(train: TrainServiceEntry, favorite: Boolean, onToggleFavorite: () -> Unit, onClick: () -> Unit) {
     val defaultTrainName = stringResource(R.string.train)
     val unknownOrigin = stringResource(R.string.unknown_origin)
     val unknownDestination = stringResource(R.string.unknown_destination)
+    val palette = trainCardPalette(train.serviceCode, train.serviceName)
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        colors = CardDefaults.cardColors(containerColor = palette.container, contentColor = palette.content),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -324,9 +396,10 @@ private fun TrainResult(train: TrainServiceEntry, onClick: () -> Unit) {
                         train.origin?.name ?: unknownOrigin,
                         train.destination?.name ?: unknownDestination,
                     ),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .76f),
+                    color = palette.content.copy(alpha = .76f),
                 )
             }
+            TrainFavoriteButton(train.trainNumber, favorite, onToggleFavorite)
         }
     }
 }

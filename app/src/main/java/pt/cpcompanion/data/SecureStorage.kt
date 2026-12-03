@@ -12,9 +12,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Small Android Keystore-backed value store. Values are encrypted; keys are non-sensitive labels. */
-class SecureStorage(context: Context) {
-    private val prefs = context.getSharedPreferences("secure_store", Context.MODE_PRIVATE)
-    private val alias = "cp_companion_store_v1"
+class SecureStorage internal constructor(context: Context, preferenceName: String, private val alias: String) {
+    constructor(context: Context) : this(context, "secure_store", "cp_companion_store_v1")
+
+    private val prefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
     private val secretKey: SecretKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED, ::loadOrCreateKey)
 
     fun contains(key: String): Boolean = prefs.contains(key)
@@ -86,9 +87,9 @@ class SecureStorage(context: Context) {
         return cipher.doFinal(encrypted).toString(Charsets.UTF_8)
     }
 
-    private fun loadOrCreateKey(): SecretKey {
+    private fun loadOrCreateKey(): SecretKey = synchronized(KEY_CREATION_LOCK) {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(alias, null) as? SecretKey)?.let { return@synchronized it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -100,10 +101,13 @@ class SecureStorage(context: Context) {
                 .setRandomizedEncryptionRequired(true)
                 .build(),
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private companion object {
+        // All storage instances use the same alias. Concurrent first writes must not replace
+        // one another's freshly generated key, especially on older Android Keystore versions.
+        val KEY_CREATION_LOCK = Any()
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val MIN_GCM_TAG_BYTES = 16
         const val MIN_ENVELOPE_BYTES = 4 + 12 + MIN_GCM_TAG_BYTES

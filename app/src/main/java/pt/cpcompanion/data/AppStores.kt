@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import pt.cpcompanion.data.db.CpDatabase
 import pt.cpcompanion.data.db.TicketEntity
 import pt.cpcompanion.model.CachedCpFrontendConfig
+import pt.cpcompanion.model.FavoriteTrip
 import pt.cpcompanion.model.SmsImportSettings
 import pt.cpcompanion.model.ThemeMode
 import pt.cpcompanion.model.Ticket
@@ -27,6 +28,7 @@ import pt.cpcompanion.model.TicketActivationMethod
 import pt.cpcompanion.model.TicketAutomationState
 import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.isClearlyPastForAutomation
+import pt.cpcompanion.model.isSameImportedJourney
 import pt.cpcompanion.model.isClearlyPastByTimeOnly
 import pt.cpcompanion.model.normalizeCarriage
 import pt.cpcompanion.model.normalizeSeat
@@ -72,6 +74,12 @@ class AppStores(context: Context) {
 
     private val _favoriteStationCodes = MutableStateFlow<Set<String>>(emptySet())
     val favoriteStationCodes: StateFlow<Set<String>> = _favoriteStationCodes.asStateFlow()
+
+    private val _favoriteTrainNumbers = MutableStateFlow<Set<String>>(emptySet())
+    val favoriteTrainNumbers: StateFlow<Set<String>> = _favoriteTrainNumbers.asStateFlow()
+
+    private val _favoriteTrips = MutableStateFlow<List<FavoriteTrip>>(emptyList())
+    val favoriteTrips: StateFlow<List<FavoriteTrip>> = _favoriteTrips.asStateFlow()
 
     private val initialTrackingSnapshots: Map<String, TrackingSnapshot> =
         secure.get(KEY_TRACKING_SESSIONS)?.let { encoded ->
@@ -153,12 +161,19 @@ class AppStores(context: Context) {
             KEY_NOTIFICATION_IMPORT_FINGERPRINTS,
             KEY_NOTIFICATION_IMPORT_FINGERPRINTS,
         ).orEmpty().lineSequence().map(String::trim).filter(String::isNotBlank).toList()
+        val loadedFavoriteTrains = preferences.readString(KEY_FAVORITE_TRAINS)
+            .orEmpty().split(',').map(String::trim).filter(String::isNotBlank).toSet()
+        val loadedFavoriteTrips = preferences.readString(KEY_FAVORITE_TRIPS)?.let { encoded ->
+            runCatching { json.decodeFromString<List<FavoriteTrip>>(encoded).distinctBy { it.key } }.getOrNull()
+        }.orEmpty()
 
         synchronized(this) {
             _tickets.value = loadedTickets
             _smsImportSettings.value = loadedSms
             _themeMode.value = loadedTheme
             _favoriteStationCodes.value = loadedFavorites
+            _favoriteTrainNumbers.value = loadedFavoriteTrains
+            _favoriteTrips.value = loadedFavoriteTrips
             processedNotificationFingerprints.clear()
             processedNotificationFingerprints.addAll(loadedFingerprints.takeLast(MAX_NOTIFICATION_FINGERPRINTS))
         }
@@ -205,6 +220,37 @@ class AppStores(context: Context) {
     }
 
     @Synchronized
+    fun toggleFavoriteTrain(trainNumber: String) {
+        if (trainNumber.isBlank()) return
+        val updated = _favoriteTrainNumbers.value.toMutableSet().apply {
+            if (!add(trainNumber)) remove(trainNumber)
+        }.toSet()
+        _favoriteTrainNumbers.value = updated
+        preferences.writeString(KEY_FAVORITE_TRAINS, updated.sorted().joinToString(","))
+    }
+
+    /** Replacing a segment removes the old identity and deduplicates the new one in a single write. */
+    @Synchronized
+    fun saveFavoriteTrip(favorite: FavoriteTrip, previousKey: String? = null) {
+        require(
+            favorite.trainNumber.isNotBlank() && favorite.origin.code.isNotBlank() &&
+                favorite.destination.code.isNotBlank() && favorite.origin.code != favorite.destination.code,
+        )
+        val updated = _favoriteTrips.value.filterNot { it.key == previousKey || it.key == favorite.key } + favorite
+        if (updated == _favoriteTrips.value) return
+        _favoriteTrips.value = updated
+        preferences.writeString(KEY_FAVORITE_TRIPS, json.encodeToString(updated))
+    }
+
+    @Synchronized
+    fun removeFavoriteTrip(key: String) {
+        val updated = _favoriteTrips.value.filterNot { it.key == key }
+        if (updated == _favoriteTrips.value) return
+        _favoriteTrips.value = updated
+        preferences.writeString(KEY_FAVORITE_TRIPS, json.encodeToString(updated))
+    }
+
+    @Synchronized
     fun upsertTicket(ticket: Ticket): Ticket {
         val normalized = normalizeTicket(
             if (ticket.id.isBlank()) ticket.copy(id = UUID.randomUUID().toString()) else ticket,
@@ -217,13 +263,16 @@ class AppStores(context: Context) {
     }
 
     /**
-     * Merge a repeated SMS/notification import without destroying validation, scheduling, or an
+     * Merge a repeated import without destroying validation, scheduling, or an
      * active tracking state. Validation is requested only when passenger-segment fields changed.
+     * Explicitly reviewed forms may clear optional fields and unresolved station codes.
      */
     @Synchronized
-    fun upsertImportedTicket(imported: Ticket): ImportedTicketUpsertResult {
+    fun upsertImportedTicket(imported: Ticket, replaceOptionalFields: Boolean = false): ImportedTicketUpsertResult {
         val incoming = normalizeTicket(imported)
         val existing = ticket(incoming.id)
+            ?: _tickets.value.singleOrNull { incoming.id in it.importAliases || it.id in incoming.importAliases }
+            ?: _tickets.value.filter { it.isSameImportedJourney(incoming) }.singleOrNull()
         if (existing == null) {
             val isPast = incoming.isClearlyPastForAutomation()
             val saved = upsertTicket(
@@ -243,27 +292,34 @@ class AppStores(context: Context) {
         }
 
         val merged = existing.copy(
+            importAliases = (existing.importAliases + incoming.importAliases + incoming.id) - existing.id,
             trainNumber = incoming.trainNumber,
-            serviceLabel = incoming.serviceLabel ?: existing.serviceLabel,
+            serviceLabel = if (replaceOptionalFields) incoming.serviceLabel else incoming.serviceLabel ?: existing.serviceLabel,
             serviceDate = incoming.serviceDate,
-            originStationCode = incoming.originStationCode.ifBlank { existing.originStationCode },
-            destinationStationCode = incoming.destinationStationCode.ifBlank { existing.destinationStationCode },
+            originStationCode = if (replaceOptionalFields) incoming.originStationCode else incoming.originStationCode.ifBlank { existing.originStationCode },
+            destinationStationCode = if (replaceOptionalFields) incoming.destinationStationCode else incoming.destinationStationCode.ifBlank { existing.destinationStationCode },
             originName = incoming.originName ?: existing.originName,
             destinationName = incoming.destinationName ?: existing.destinationName,
             scheduledDepartureEpochMillis = incoming.scheduledDepartureEpochMillis
                 ?: existing.scheduledDepartureEpochMillis,
             scheduledArrivalEpochMillis = incoming.scheduledArrivalEpochMillis
                 ?: existing.scheduledArrivalEpochMillis,
-            carriage = incoming.carriage ?: existing.carriage,
-            seat = incoming.seat ?: existing.seat,
+            carriage = if (replaceOptionalFields) incoming.carriage else incoming.carriage ?: existing.carriage,
+            seat = if (replaceOptionalFields) incoming.seat else incoming.seat ?: existing.seat,
             reference = incoming.reference ?: existing.reference,
             source = incoming.source,
             direction = incoming.direction ?: existing.direction,
             sourceMessageId = incoming.sourceMessageId ?: existing.sourceMessageId,
             createdAtEpochMillis = minOf(existing.createdAtEpochMillis, incoming.createdAtEpochMillis),
         )
-        val materialChanged = importedTicketFingerprint(existing) != importedTicketFingerprint(merged)
-        if (!materialChanged) return ImportedTicketUpsertResult(existing, changed = false, requiresValidation = false)
+        val materialChanged = importedTicketFingerprint(existing) != importedTicketFingerprint(merged) ||
+            (replaceOptionalFields && existing.serviceLabel != merged.serviceLabel)
+        if (!materialChanged) {
+            val saved = if (merged.importAliases != existing.importAliases) {
+                upsertTicket(existing.copy(importAliases = merged.importAliases))
+            } else existing
+            return ImportedTicketUpsertResult(saved, changed = false, requiresValidation = false)
+        }
 
         val normalizedMerged = normalizeTicket(merged)
         val shouldValidate = normalizedMerged.automaticTrackingEnabled && !normalizedMerged.isClearlyPastForAutomation()
@@ -558,6 +614,8 @@ class AppStores(context: Context) {
         const val KEY_SMS_IMPORT = "sms_import_settings"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_FAVORITE_STATIONS = "favorite_station_codes"
+        const val KEY_FAVORITE_TRAINS = "favorite_train_numbers"
+        const val KEY_FAVORITE_TRIPS = "favorite_trips_v1"
         const val KEY_TRACKING = "tracking"
         const val KEY_TRACKING_SESSIONS = "tracking_sessions_v2"
         const val KEY_ACTIVE_TICKET = "active_ticket"

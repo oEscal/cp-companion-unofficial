@@ -12,6 +12,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.security.KeyStore
+import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 @RunWith(AndroidJUnit4::class)
 class SecureStorageTest {
@@ -53,6 +58,31 @@ class SecureStorageTest {
         bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
         assertThrows(Exception::class.java) {
             storage.decryptPayload(Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
+    }
+
+    @Test
+    fun concurrentStorageInstancesShareOneNewKey() {
+        val unique = UUID.randomUUID().toString()
+        val preferences = "secure-test-$unique"
+        val alias = "secure-test-key-$unique"
+        val executor = Executors.newFixedThreadPool(8)
+        val start = CountDownLatch(1)
+        try {
+            val futures = (0 until 8).map { index ->
+                executor.submit(Callable {
+                    start.await()
+                    SecureStorage(context, preferences, alias).putDurable("value-$index", "payload-$index")
+                })
+            }
+            start.countDown()
+            futures.forEach { it.get() }
+            val reopened = SecureStorage(context, preferences, alias)
+            repeat(8) { assertEquals("payload-$it", reopened.get("value-$it")) }
+        } finally {
+            executor.shutdownNow()
+            context.getSharedPreferences(preferences, Context.MODE_PRIVATE).edit().clear().commit()
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
         }
     }
 }

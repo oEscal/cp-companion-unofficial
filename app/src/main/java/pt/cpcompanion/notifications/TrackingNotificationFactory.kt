@@ -10,7 +10,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -159,59 +158,43 @@ class TrackingNotificationFactory(private val context: Context) {
         val content = content(snapshot)
         val progressMax = snapshot.progressMax.coerceAtLeast(2)
         val progress = snapshot.progress.coerceIn(0, progressMax)
-        val pointPositions = visiblePointPositions(
+        val intermediatePoints = selectProgressPointPositions(
             markers = snapshot.progressMarkers,
             progressMax = progressMax,
         )
-        val useAllStopsWorkaround = pointPositions.size > MAX_RELIABLY_RENDERED_NATIVE_POINTS
-        val styleProgress = if (useAllStopsWorkaround) progressMax else progress
-        val progressPoints = pointPositions.mapIndexed { index, position ->
+        val progressPoints = intermediatePoints.mapIndexed { index, position ->
             Notification.ProgressStyle.Point(position)
                 // Keep point IDs in a namespace separate from segment IDs. IDs are
                 // used by System UI to correlate elements across notification updates.
                 .setId(PROGRESS_POINT_ID_BASE + index)
-                .setColor(
-                    when {
-                        position == progressMax && progress >= progressMax -> PROGRESS_DESTINATION_REACHED_COLOR
-                        position == progressMax -> PROGRESS_DESTINATION_COLOR
-                        position <= progress -> PROGRESS_COMPLETED_STOP_COLOR
-                        else -> PROGRESS_REMAINING_STOP_COLOR
-                    },
-                )
-        }.toMutableList().apply {
-            if (useAllStopsWorkaround && progress in 1 until progressMax) {
-                /*
-                 * Several Android 16 System UI builds clip progress points after the
-                 * tracker position when a route contains many points. Setting the style's
-                 * progress to the maximum makes System UI lay out the complete point list.
-                 * The actual train position is retained as this highlighted point and by
-                 * the completed/remaining segment-color boundary below.
-                 */
-                add(
-                    Notification.ProgressStyle.Point(progress)
-                        .setId(PROGRESS_CURRENT_POSITION_POINT_ID)
-                        .setColor(PROGRESS_CURRENT_POSITION_COLOR),
-                )
-            }
+                .setColor(PROGRESS_STOP_COLOR)
         }
 
+        val endStationIcon = if (progress >= progressMax) {
+            R.drawable.ic_progress_station_end_reached
+        } else {
+            R.drawable.ic_progress_station_end
+        }
         val style = Notification.ProgressStyle()
-            .setStyledByProgress(false)
-            .setProgress(styleProgress)
+            .setStyledByProgress(true)
+            .setProgress(progress)
+            .setProgressStartIcon(
+                Icon.createWithResource(context, R.drawable.ic_progress_station_start),
+            )
+            .setProgressEndIcon(
+                Icon.createWithResource(context, endStationIcon),
+            )
+            .setProgressTrackerIcon(
+                Icon.createWithResource(context, trackerIconFor(snapshot.phase)),
+            )
             .setProgressSegments(
-                progressSegments(
-                    progress = progress,
-                    progressMax = progressMax,
+                listOf(
+                    Notification.ProgressStyle.Segment(progressMax)
+                        .setId(PROGRESS_ROUTE_SEGMENT_ID)
+                        .setColor(PROGRESS_LINE_COLOR),
                 ),
             )
             .setProgressPoints(progressPoints)
-            .apply {
-                if (!useAllStopsWorkaround) {
-                    setProgressTrackerIcon(
-                        Icon.createWithResource(context, iconFor(snapshot.phase)),
-                    )
-                }
-            }
 
         /*
         * Always express the app's promotion request when the journey is eligible.
@@ -476,6 +459,11 @@ class TrackingNotificationFactory(private val context: Context) {
         else -> R.drawable.ic_train
     }
 
+    private fun trackerIconFor(phase: PassengerPhase): Int = when (phase) {
+        PassengerPhase.BOARDING_SOON -> R.drawable.ic_progress_tracker_seat
+        else -> R.drawable.ic_progress_tracker_train
+    }
+
     private fun openIntent(ticketId: String): PendingIntent = PendingIntent.getActivity(
         context,
         ticketId.hashCode(),
@@ -493,64 +481,6 @@ class TrackingNotificationFactory(private val context: Context) {
             .putExtra(TrainTrackingService.EXTRA_TICKET_ID, ticketId),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    @RequiresApi(36)
-    private fun progressSegments(
-        progress: Int,
-        progressMax: Int,
-    ): List<Notification.ProgressStyle.Segment> = buildList {
-        /*
-         * Explicit colors preserve the completed/remaining distinction even when
-         * the long-route workaround reports full style progress to System UI.
-         */
-        if (progress > 0) {
-            add(
-                Notification.ProgressStyle.Segment(progress)
-                    .setId(PROGRESS_COMPLETED_SEGMENT_ID)
-                    .setColor(PROGRESS_COMPLETED_LINE_COLOR),
-            )
-        }
-        if (progress < progressMax) {
-            add(
-                Notification.ProgressStyle.Segment(progressMax - progress)
-                    .setId(PROGRESS_REMAINING_SEGMENT_ID)
-                    .setColor(PROGRESS_REMAINING_LINE_COLOR),
-            )
-        }
-    }
-
-
-    /**
-     * Returns origin, every intermediate calling point, and destination.
-     *
-     * Positions 1 and progressMax are reserved for the passenger origin and
-     * destination. Intermediate positions are kept strictly increasing so no stop is
-     * lost when the API returns equal or very closely spaced times.
-     */
-    private fun visiblePointPositions(
-        markers: List<Int>,
-        progressMax: Int,
-    ): List<Int> {
-        if (progressMax <= 2) return listOf(1, progressMax).distinct()
-
-        val sortedMarkers = markers.sorted()
-        val lastIntermediatePosition = progressMax - 1
-        var previous = 1
-        val normalizedMarkers = sortedMarkers.mapIndexed { index, rawPosition ->
-            val remaining = sortedMarkers.lastIndex - index
-            val position = rawPosition
-                .coerceAtLeast(previous + 1)
-                .coerceAtMost(lastIntermediatePosition - remaining)
-            previous = position
-            position
-        }
-
-        return buildList(normalizedMarkers.size + 2) {
-            add(1)
-            addAll(normalizedMarkers)
-            add(progressMax)
-        }
-    }
-
     private fun formatTime(epochMillis: Long, zoneId: String): String = FORMATTER.format(
         Instant.ofEpochMilli(epochMillis).atZone(runCatching { ZoneId.of(zoneId) }.getOrDefault(ZoneId.of("Europe/Lisbon"))),
     )
@@ -611,18 +541,99 @@ class TrackingNotificationFactory(private val context: Context) {
         private const val TRACKING_NOTIFICATION_NAMESPACE = 0x10000000
         private const val ALERT_NOTIFICATION_NAMESPACE = 0x20000000
         private const val NOTIFICATION_ID_HASH_MASK = 0x0fffffff
-        private const val MAX_RELIABLY_RENDERED_NATIVE_POINTS = 4
-        private const val PROGRESS_COMPLETED_SEGMENT_ID = 10_000
-        private const val PROGRESS_REMAINING_SEGMENT_ID = 10_001
+        internal const val MAX_INTERMEDIATE_PROGRESS_POINTS = 4
+        private const val PROGRESS_ROUTE_SEGMENT_ID = 10_000
         private const val PROGRESS_POINT_ID_BASE = 20_000
-        private const val PROGRESS_CURRENT_POSITION_POINT_ID = 30_000
-        private val PROGRESS_COMPLETED_LINE_COLOR = Color.rgb(0, 80, 170)
-        private val PROGRESS_REMAINING_LINE_COLOR = Color.rgb(120, 145, 175)
-        private val PROGRESS_COMPLETED_STOP_COLOR = Color.rgb(0, 65, 145)
-        private val PROGRESS_REMAINING_STOP_COLOR = Color.rgb(95, 120, 150)
-        private val PROGRESS_CURRENT_POSITION_COLOR = Color.rgb(220, 75, 45)
-        private val PROGRESS_DESTINATION_COLOR = Color.rgb(0, 80, 170)
-        private val PROGRESS_DESTINATION_REACHED_COLOR = Color.rgb(0, 110, 75)
+        private const val PROGRESS_LINE_COLOR = 0xFF0050AA.toInt()
+        private const val PROGRESS_STOP_COLOR = 0xFF0050AA.toInt()
+
+        /**
+         * Normalizes intermediate calling-point positions strictly inside
+         * `1..(progressMax - 1)` and selects up to [MAX_INTERMEDIATE_PROGRESS_POINTS]
+         * stops spanning the full route.
+         *
+         * Android 16's `Notification.ProgressStyle` enforces a 4-point limit and
+         * omits points placed at `0` or `progressMax`. Start and end stations are
+         * rendered via `setProgressStartIcon` and `setProgressEndIcon`, so all four
+         * point slots are reserved for intermediate stops across the entire line.
+         */
+        internal fun selectProgressPointPositions(
+            markers: List<Int>,
+            progressMax: Int,
+            maxPoints: Int = MAX_INTERMEDIATE_PROGRESS_POINTS,
+        ): List<Int> {
+            if (markers.isEmpty() || progressMax <= 2 || maxPoints <= 0) return emptyList()
+
+            val minPosition = 1
+            val maxPosition = progressMax - 1
+            val maxDistinctSlots = maxPosition - minPosition + 1
+            val clamped = markers
+                .map { it.coerceIn(minPosition, maxPosition) }
+                .sorted()
+
+            val deduplicated = if (clamped.size <= maxDistinctSlots) {
+                var previous = minPosition - 1
+                clamped.mapIndexed { index, raw ->
+                    val remainingAfter = clamped.lastIndex - index
+                    val position = raw
+                        .coerceAtLeast(previous + 1)
+                        .coerceAtMost(maxPosition - remainingAfter)
+                    previous = position
+                    position
+                }
+            } else {
+                clamped.distinct()
+            }
+
+            if (deduplicated.size <= maxPoints) return deduplicated
+            if (maxPoints == 1) {
+                val midpoint = (deduplicated.first() + deduplicated.last()) / 2.0
+                return listOf(deduplicated.minBy { kotlin.math.abs(it - midpoint) })
+            }
+
+            val first = deduplicated.first().toDouble()
+            val last = deduplicated.last().toDouble()
+            val targets = DoubleArray(maxPoints) { slot ->
+                first + slot * (last - first) / (maxPoints - 1).toDouble()
+            }
+
+            val count = deduplicated.size
+            val dp = Array(maxPoints) { DoubleArray(count) { Double.POSITIVE_INFINITY } }
+            val parent = Array(maxPoints) { IntArray(count) { -1 } }
+
+            // Anchor slot 0 to the first intermediate stop to preserve full spatial coverage.
+            dp[0][0] = 0.0
+            for (slot in 1 until maxPoints) {
+                val minIdx = slot
+                val maxIdx = count - (maxPoints - slot)
+                val target = targets[slot]
+                for (idx in minIdx..maxIdx) {
+                    val cost = kotlin.math.abs(deduplicated[idx] - target)
+                    var bestPrevCost = Double.POSITIVE_INFINITY
+                    var bestPrev = -1
+                    for (prevIdx in (slot - 1) until idx) {
+                        val candidate = dp[slot - 1][prevIdx]
+                        if (candidate < bestPrevCost) {
+                            bestPrevCost = candidate
+                            bestPrev = prevIdx
+                        }
+                    }
+                    if (bestPrev >= 0) {
+                        dp[slot][idx] = bestPrevCost + cost
+                        parent[slot][idx] = bestPrev
+                    }
+                }
+            }
+
+            // Anchor the final slot to the last intermediate stop as well.
+            val selected = IntArray(maxPoints)
+            var cursor = count - 1
+            for (slot in (maxPoints - 1) downTo 0) {
+                selected[slot] = deduplicated[cursor]
+                cursor = parent[slot][cursor]
+            }
+            return selected.toList()
+        }
 
         fun notificationIdFor(ticketId: String): Int =
             TRACKING_NOTIFICATION_NAMESPACE or (ticketId.hashCode() and NOTIFICATION_ID_HASH_MASK)

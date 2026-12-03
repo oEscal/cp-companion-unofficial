@@ -32,16 +32,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import pt.cpcompanion.AppContainer
 import pt.cpcompanion.R
 import pt.cpcompanion.automation.TicketActivationLauncher
 import pt.cpcompanion.automation.TicketActivationScheduler
 import pt.cpcompanion.automation.TicketAutomationReconciler
 import pt.cpcompanion.automation.TicketValidationCoordinator
+import pt.cpcompanion.model.FavoriteTrip
 import pt.cpcompanion.model.SmsImportSettings
 import pt.cpcompanion.model.Station
 import pt.cpcompanion.model.StationBoardEntry
-import pt.cpcompanion.model.StationDetails
 import pt.cpcompanion.model.ThemeMode
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketActivationMethod
@@ -50,12 +52,19 @@ import pt.cpcompanion.model.TicketSource
 import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.shouldShowAutomationSwitch
+import pt.cpcompanion.model.segmentIndices
 import pt.cpcompanion.sms.SmsImportCoordinator
 import pt.cpcompanion.sms.SmsImportResult
 import pt.cpcompanion.tracking.TrainTrackingService
 import pt.cpcompanion.worker.SmsInboxSyncScheduler
 import pt.cpcompanion.worker.TicketReminderScheduler
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.pdf.PdfTicketDraft
+import pt.cpcompanion.pdf.PdfTicketLimitException
+import pt.cpcompanion.pdf.PdfTicketReader
+import pt.cpcompanion.pdf.PdfTicketProtectedException
+import pt.cpcompanion.pdf.PdfTicketReviewState
+import pt.cpcompanion.data.SecureStorage
 
 private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> = try {
     Result.success(block())
@@ -71,7 +80,12 @@ sealed interface AppScreen {
     data object Tickets : AppScreen
     data object Settings : AppScreen
     data class StationScreen(val station: Station) : AppScreen
-    data class TripScreen(val trainNumber: String, val date: String, val ticketId: String? = null) : AppScreen
+    data class TripScreen(
+        val trainNumber: String,
+        val date: String,
+        val ticketId: String? = null,
+        val favoriteTripKey: String? = null,
+    ) : AppScreen
 }
 
 data class MainUiState(
@@ -79,7 +93,6 @@ data class MainUiState(
     val stations: List<Station> = emptyList(),
     val trains: List<TrainServiceEntry> = emptyList(),
     val tickets: List<Ticket> = emptyList(),
-    val selectedStationDetails: StationDetails? = null,
     val stationBoard: List<StationBoardEntry> = emptyList(),
     val boardDepartures: Boolean = true,
     val stationBoardDate: String = LocalDate.now().toString(),
@@ -87,13 +100,18 @@ data class MainUiState(
     val loading: Boolean = false,
     val catalogLoading: Boolean = false,
     val settingsLoading: Boolean = false,
-    val stationLoading: Boolean = false,
     val boardLoading: Boolean = false,
     val tripLoading: Boolean = false,
     val message: String? = null,
     val smsImportSettings: SmsImportSettings = SmsImportSettings(),
     val favoriteStationCodes: Set<String> = emptySet(),
+    val favoriteTrainNumbers: Set<String> = emptySet(),
+    val favoriteTrips: List<FavoriteTrip> = emptyList(),
+    val favoriteTripsLoaded: Boolean = false,
     val smsImporting: Boolean = false,
+    val pdfImporting: Boolean = false,
+    val pendingPdfTickets: List<PdfTicketDraft> = emptyList(),
+    val pdfReviewIndex: Int = 0,
     val canGoBack: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val exactAlarmAllowed: Boolean = true,
@@ -115,12 +133,18 @@ class MainViewModel(
     private val container: AppContainer,
     private val savedStateHandle: SavedStateHandle,
 ) : AndroidViewModel(application) {
+    private val pdfReviewStorage = SecureStorage(application)
+    private val restoredPdfReview = savedStateHandle.get<String>(KEY_PDF_REVIEW)?.let { encrypted ->
+        runCatching {
+            Json.decodeFromString<PdfTicketReviewState>(pdfReviewStorage.decryptPayload(encrypted))
+        }.getOrNull()
+    }?.takeIf { it.drafts.isNotEmpty() && it.index in it.drafts.indices }
     private val backStack = ArrayDeque<AppScreen>().apply {
         savedStateHandle.get<ArrayList<String>>(KEY_BACK_STACK)
             ?.mapNotNull(::decodeScreen)
             ?.forEach(::addLast)
     }
-    private val restoredScreen = savedStateHandle.get<String>(KEY_SCREEN)
+    private val restoredScreen = if (restoredPdfReview != null) AppScreen.Tickets else savedStateHandle.get<String>(KEY_SCREEN)
         ?.let(::decodeScreen)
         ?: AppScreen.Home
     private val _state = MutableStateFlow(
@@ -128,6 +152,8 @@ class MainViewModel(
             screen = restoredScreen,
             stationBoardDate = savedStateHandle.get<String>(KEY_STATION_BOARD_DATE) ?: LocalDate.now().toString(),
             canGoBack = hasBackDestination(restoredScreen),
+            pendingPdfTickets = restoredPdfReview?.drafts.orEmpty(),
+            pdfReviewIndex = restoredPdfReview?.index ?: 0,
         ),
     )
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -156,13 +182,10 @@ class MainViewModel(
     private var smsImportJob: Job? = null
     private var catalogLoadJob: Job? = null
     private var settingsLoadJob: Job? = null
-    private var stationLoadJob: Job? = null
     private var boardLoadJob: Job? = null
     private var tripLoadJob: Job? = null
-    private var stationRequestKey: String? = null
     private var boardRequestKey: String? = null
     private var tripRequestKey: String? = null
-    private var stationRequestSequence: Long = 0L
     private var boardRequestSequence: Long = 0L
     private var tripRequestSequence: Long = 0L
 
@@ -198,6 +221,17 @@ class MainViewModel(
         viewModelScope.launch {
             container.stores.favoriteStationCodes.collectLatest {
                 _state.value = _state.value.copy(favoriteStationCodes = it)
+            }
+        }
+        viewModelScope.launch {
+            container.stores.favoriteTrainNumbers.collectLatest {
+                _state.value = _state.value.copy(favoriteTrainNumbers = it)
+            }
+        }
+        viewModelScope.launch {
+            container.stores.awaitReady()
+            container.stores.favoriteTrips.collectLatest {
+                _state.value = _state.value.copy(favoriteTrips = it, favoriteTripsLoaded = true)
             }
         }
         viewModelScope.launch {
@@ -307,6 +341,68 @@ class MainViewModel(
 
     fun toggleFavoriteStation(stationCode: String) {
         container.stores.toggleFavoriteStation(stationCode)
+    }
+
+    fun toggleFavoriteTrain(trainNumber: String) {
+        viewModelScope.launch {
+            container.stores.awaitReady()
+            container.stores.toggleFavoriteTrain(trainNumber)
+        }
+    }
+
+    fun saveFavoriteTrip(
+        trip: TrainTrip,
+        originCode: String,
+        destinationCode: String,
+        previousKey: String? = null,
+    ): Boolean {
+        val indices = trip.segmentIndices(originCode, destinationCode)
+        if (indices == null || trip.trainNumber.isBlank()) {
+            showMessage(string(R.string.choose_valid_passenger_segment))
+            return false
+        }
+        val favorite = FavoriteTrip(
+            trainNumber = trip.trainNumber,
+            origin = trip.stops[indices.first].station,
+            destination = trip.stops[indices.last].station,
+            serviceCode = trip.serviceCode,
+            serviceName = trip.serviceName,
+        )
+        val originalScreen = _state.value.screen
+        viewModelScope.launch {
+            container.stores.awaitReady()
+            container.stores.saveFavoriteTrip(favorite, previousKey)
+            val screen = _state.value.screen as? AppScreen.TripScreen
+            if (screen != null && screen == originalScreen && screen.trainNumber == trip.trainNumber && screen.date == trip.serviceDate) {
+                // The new shortcut can have different endpoints from the dated ticket that opened this page.
+                updateFavoriteTripContext(screen.copy(ticketId = null, favoriteTripKey = favorite.key))
+            }
+            showMessage(string(R.string.favorite_trip_saved))
+        }
+        return true
+    }
+
+    fun removeFavoriteTrip(key: String) {
+        viewModelScope.launch {
+            container.stores.awaitReady()
+            container.stores.removeFavoriteTrip(key)
+            val screen = _state.value.screen as? AppScreen.TripScreen
+            if (screen?.favoriteTripKey == key) updateFavoriteTripContext(screen.copy(favoriteTripKey = null))
+        }
+    }
+
+    private fun updateFavoriteTripContext(screen: AppScreen.TripScreen) {
+        // Changing a shortcut does not reload the timetable or add another back-stack entry.
+        _state.value = _state.value.copy(screen = screen)
+        persistNavigationState(screen)
+    }
+
+    fun setTripDate(value: String) {
+        val date = runCatching { LocalDate.parse(value) }.getOrNull() ?: return
+        val screen = _state.value.screen as? AppScreen.TripScreen ?: return
+        if (screen.date == date.toString()) return
+        // Change the displayed service rather than changing the saved ticket or adding a back-stack entry.
+        showScreen(screen.copy(date = date.toString(), ticketId = null))
     }
 
     fun setBoardDepartures(departures: Boolean) {
@@ -449,6 +545,70 @@ class MainViewModel(
         }
     }
 
+    fun importTicketPdf(uri: Uri) {
+        if (_state.value.pdfImporting || _state.value.pendingPdfTickets.isNotEmpty()) {
+            showMessage(string(R.string.pdf_finish_review_first))
+            return
+        }
+        _state.value = _state.value.copy(pdfImporting = true)
+        navigate(AppScreen.Tickets)
+        viewModelScope.launch {
+            try {
+                container.stores.awaitReady()
+                val drafts = withContext(Dispatchers.IO) { PdfTicketReader(getApplication()).read(uri) }
+                setPdfReview(drafts, 0)
+                _state.value = _state.value.copy(
+                    message = if (drafts.isEmpty()) string(R.string.pdf_no_ticket_found) else null,
+                )
+                if (drafts.isNotEmpty()) navigate(AppScreen.Tickets)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: PdfTicketProtectedException) {
+                showMessage(string(R.string.pdf_password_protected))
+            } catch (_: PdfTicketLimitException) {
+                showMessage(string(R.string.pdf_too_large))
+            } catch (_: Exception) {
+                showMessage(string(R.string.pdf_read_failed))
+            } finally {
+                _state.value = _state.value.copy(pdfImporting = false)
+            }
+        }
+    }
+
+    fun dismissPdfReview() {
+        setPdfReview(emptyList(), 0)
+    }
+
+    fun updatePdfReview(drafts: List<PdfTicketDraft>, index: Int) {
+        if (drafts.map { it.id } != _state.value.pendingPdfTickets.map { it.id } || index !in drafts.indices) return
+        setPdfReview(drafts, index)
+    }
+
+    private fun setPdfReview(drafts: List<PdfTicketDraft>, index: Int) {
+        if (drafts.isEmpty()) savedStateHandle.remove<String>(KEY_PDF_REVIEW)
+        else savedStateHandle[KEY_PDF_REVIEW] = pdfReviewStorage.encryptPayload(
+            Json.encodeToString(PdfTicketReviewState(drafts, index)),
+        )
+        _state.value = _state.value.copy(pendingPdfTickets = drafts, pdfReviewIndex = index)
+    }
+
+    fun confirmPdfTickets(reviewed: List<PdfTicketDraft>) {
+        val pending = _state.value.pendingPdfTickets
+        if (pending.isEmpty() || reviewed.map { it.id } != pending.map { it.id } || reviewed.any { !it.isValid }) return
+        // Parsing only produces drafts. Persistence and scheduling start after the final confirmation.
+        val tickets = reviewed.map {
+            container.smsTicketImporter.resolveTicketStations(it.toTicket(), _state.value.stations)
+        }
+        tickets.forEach { ticket ->
+            // A confirmed form may intentionally clear carriage/seat values. Re-imports retain
+            // existing tracking preferences and avoid duplicate records or unnecessary scheduling.
+            val result = container.stores.upsertImportedTicket(ticket, replaceOptionalFields = true)
+            if (result.requiresValidation) viewModelScope.launch { enrichAndSchedule(result.ticket) }
+        }
+        dismissPdfReview()
+        showMessage(plural(R.plurals.pdf_saved_journeys, tickets.size, tickets.size))
+    }
+
     private suspend fun persistSmsImport(result: SmsImportResult, silent: Boolean) {
         var changedCount = 0
         result.tickets.forEach { ticket ->
@@ -539,14 +699,13 @@ class MainViewModel(
         carriage: String,
         seat: String,
     ): Ticket? {
-        val originIndex = trip.stops.indexOfFirst { it.station.code == originCode }
-        val destinationIndex = trip.stops.indexOfFirst { it.station.code == destinationCode }
-        if (originIndex < 0 || destinationIndex < 0 || originIndex >= destinationIndex) {
+        val indices = trip.segmentIndices(originCode, destinationCode)
+        if (indices == null) {
             _state.value = _state.value.copy(message = string(R.string.choose_valid_passenger_segment))
             return null
         }
-        val origin = trip.stops[originIndex]
-        val destination = trip.stops[destinationIndex]
+        val origin = trip.stops[indices.first]
+        val destination = trip.stops[indices.last]
         val ticket = Ticket(
             id = UUID.randomUUID().toString(),
             trainNumber = trip.trainNumber,
@@ -617,36 +776,8 @@ class MainViewModel(
     }
 
     private fun loadStation(station: Station, forceRefresh: Boolean = false) {
-        stationLoadJob?.cancel()
-        boardLoadJob?.cancel()
-        val stationCode = station.code
-        val key = "$stationCode|${++stationRequestSequence}"
-        stationRequestKey = key
-        _state.value = _state.value.copy(
-            selectedStationDetails = null,
-            stationBoard = emptyList(),
-            stationLoading = true,
-            boardLoading = true,
-        )
-        updateCombinedLoading()
-        stationLoadJob = viewModelScope.launch {
-            try {
-                val details = container.repository.stationDetails(stationCode, forceRefresh)
-                if (stationRequestKey == key && (_state.value.screen as? AppScreen.StationScreen)?.station?.code == stationCode) {
-                    _state.value = _state.value.copy(selectedStationDetails = details)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                if (stationRequestKey == key) showError(error)
-            } finally {
-                if (stationRequestKey == key) {
-                    _state.value = _state.value.copy(stationLoading = false)
-                    updateCombinedLoading()
-                }
-            }
-        }
-        loadBoard(stationCode, _state.value.boardDepartures, showLoading = true, forceRefresh = forceRefresh)
+        _state.value = _state.value.copy(stationBoard = emptyList())
+        loadBoard(station.code, _state.value.boardDepartures, showLoading = true, forceRefresh = forceRefresh)
     }
 
     private fun loadBoard(
@@ -728,11 +859,9 @@ class MainViewModel(
     private fun cancelLoadsNotNeeded(screen: AppScreen) {
         var next = _state.value
         if (screen !is AppScreen.StationScreen) {
-            stationRequestKey = null
             boardRequestKey = null
-            stationLoadJob?.cancel()
             boardLoadJob?.cancel()
-            next = next.copy(stationLoading = false, boardLoading = false)
+            next = next.copy(boardLoading = false)
         }
         if (screen !is AppScreen.TripScreen) {
             tripRequestKey = null
@@ -779,7 +908,7 @@ class MainViewModel(
     private fun updateCombinedLoading() {
         val state = _state.value
         _state.value = state.copy(
-            loading = state.catalogLoading || state.settingsLoading || state.stationLoading ||
+            loading = state.catalogLoading || state.settingsLoading ||
                 state.boardLoading || state.tripLoading || state.smsImporting,
         )
     }
@@ -802,6 +931,7 @@ class MainViewModel(
         private const val KEY_SCREEN = "navigation_screen"
         private const val KEY_BACK_STACK = "navigation_back_stack"
         private const val KEY_STATION_BOARD_DATE = "station_board_date"
+        internal const val KEY_PDF_REVIEW = "pdf_ticket_review"
 
         fun factory(application: Application, container: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -826,6 +956,7 @@ class MainViewModel(
                 Uri.encode(screen.trainNumber),
                 Uri.encode(screen.date),
                 Uri.encode(screen.ticketId.orEmpty()),
+                Uri.encode(screen.favoriteTripKey.orEmpty()),
             ).joinToString("|")
         }
 
@@ -850,6 +981,7 @@ class MainViewModel(
                         trainNumber = Uri.decode(train),
                         date = Uri.decode(parts.getOrNull(2).orEmpty()),
                         ticketId = Uri.decode(parts.getOrNull(3).orEmpty()).ifBlank { null },
+                        favoriteTripKey = Uri.decode(parts.getOrNull(4).orEmpty()).ifBlank { null },
                     )
                 }
                 else -> null

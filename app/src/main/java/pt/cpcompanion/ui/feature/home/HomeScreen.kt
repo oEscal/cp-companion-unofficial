@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,7 +119,11 @@ import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.isPastPassengerSegment
 import pt.cpcompanion.ui.feature.tickets.TicketsScreen
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
 import pt.cpcompanion.ui.theme.CpExpressiveTheme
+import pt.cpcompanion.ui.theme.TrainCardPalette
+import pt.cpcompanion.ui.theme.trainCardPalette
+import pt.cpcompanion.ui.theme.actionButtonColors
 
 @Composable
 internal fun HomeScreen(
@@ -131,17 +134,13 @@ internal fun HomeScreen(
     startTracking: (Ticket) -> Unit,
 ) {
     val tracking by viewModel.tracking.collectAsStateWithLifecycle()
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Text(stringResource(R.string.your_rail_journey), style = MaterialTheme.typography.headlineLarge)
-            Text(
-                stringResource(R.string.home_intro),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         item {
             val nextTicket = state.tickets.firstOrNull { ticket ->
@@ -178,12 +177,6 @@ internal fun HomeScreen(
                 )
             }
         }
-        item {
-            ExpressiveInfoCard(
-                title = stringResource(R.string.live_update_behavior),
-                body = stringResource(R.string.live_update_behavior_body),
-            )
-        }
         if (state.stations.isEmpty() || state.trains.isEmpty()) {
             item {
                 ExpressiveInfoCard(
@@ -197,10 +190,13 @@ internal fun HomeScreen(
 
 @Composable
 private fun UpcomingHero(ticket: Ticket?, navigate: (AppScreen) -> Unit, startTracking: (Ticket) -> Unit) {
+    val palette = if (ticket == null) {
+        TrainCardPalette(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+    } else trainCardPalette(name = ticket.serviceLabel)
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = palette.container,
+            contentColor = palette.content,
         ),
         shape = RoundedCornerShape(40.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -230,7 +226,7 @@ private fun UpcomingHero(ticket: Ticket?, navigate: (AppScreen) -> Unit, startTr
                 )
                 Text(
                     listOfNotNull(ticket.serviceDate, ticket.departureTimingLabel()).joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .72f),
+                    color = palette.content.copy(alpha = .72f),
                 )
                 StatusPill(
                     ticket.automationStatusLabel(),
@@ -238,12 +234,9 @@ private fun UpcomingHero(ticket: Ticket?, navigate: (AppScreen) -> Unit, startTr
                     MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = { startTracking(ticket) },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .72f)),
+                        colors = palette.actionButtonColors(),
                     ) { Text(stringResource(R.string.track_now)) }
                     Button(onClick = { navigate(AppScreen.TripScreen(ticket.trainNumber, ticket.serviceDate, ticket.id)) }) {
                         Text(stringResource(R.string.trip))
@@ -260,11 +253,12 @@ private fun ActiveTrackingCard(
     stopTracking: () -> Unit,
     onOpen: () -> Unit,
 ) {
+    val palette = trainCardPalette(name = snapshot.serviceLabel)
     Card(
         onClick = onOpen,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            containerColor = palette.container,
+            contentColor = palette.content,
         ),
         shape = RoundedCornerShape(40.dp),
         modifier = Modifier.fillMaxWidth(),

@@ -14,7 +14,7 @@ OUTPUT = ROOT / 'app/src/main/assets/third-party-notices.txt'
 def embedded_notices(data: bytes, prefix: str = ''):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in sorted(archive.namelist()):
-            if name.endswith('/'): continue
+            if name.endswith(('/', '.class')): continue
             if any(word in name.lower() for word in ('license', 'notice', 'copyright')):
                 yield prefix + name, archive.read(name).decode('utf-8').strip()
             elif name == 'classes.jar' or (name.startswith('libs/') and name.endswith('.jar')):

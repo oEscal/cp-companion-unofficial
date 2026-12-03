@@ -1,10 +1,12 @@
 package pt.cpcompanion
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.IntentCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -24,11 +26,12 @@ import pt.cpcompanion.ui.TrainTrackerApp
 class MainActivity : ComponentActivity() {
     private val ticketToOpen = MutableStateFlow<String?>(null)
     private val sharedSmsText = MutableStateFlow<String?>(null)
+    private val sharedPdfUri = MutableStateFlow<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        consumeIntent(intent)
+        consumeIntent(intent, includePdf = savedInstanceState == null)
         val container = (application as TrainTrackerApplication).container
         setContent {
             val viewModel: MainViewModel = viewModel(
@@ -36,6 +39,13 @@ class MainActivity : ComponentActivity() {
             )
             val deepLinkedTicketId by ticketToOpen.collectAsStateWithLifecycle()
             val sharedText by sharedSmsText.collectAsStateWithLifecycle()
+            val pdfUri by sharedPdfUri.collectAsStateWithLifecycle()
+            LaunchedEffect(pdfUri) {
+                pdfUri?.let {
+                    sharedPdfUri.value = null
+                    viewModel.importTicketPdf(it)
+                }
+            }
             LaunchedEffect(deepLinkedTicketId) {
                 deepLinkedTicketId?.let { ticketId ->
                     viewModel.openTicket(ticketId)
@@ -79,7 +89,7 @@ class MainActivity : ComponentActivity() {
         consumeIntent(intent)
     }
 
-    private fun consumeIntent(intent: Intent) {
+    private fun consumeIntent(intent: Intent, includePdf: Boolean = true) {
         ticketToOpen.value = (
             intent.getStringExtra(TrackingNotificationFactory.EXTRA_TICKET_ID)
             ?: intent.data
@@ -91,6 +101,15 @@ class MainActivity : ComponentActivity() {
                 ?.toString()
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() && it.length <= MAX_SHARED_TEXT_CHARS }
+        }
+        if (includePdf && intent.type == "application/pdf") {
+            val uri = when (intent.action) {
+                Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
+                Intent.ACTION_VIEW -> intent.data
+                else -> null
+            }
+            sharedPdfUri.value = uri?.takeIf { it.scheme == "content" || it.scheme == "file" }
         }
     }
 

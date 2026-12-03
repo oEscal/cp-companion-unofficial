@@ -8,6 +8,11 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import pt.cpcompanion.model.ExpectedTimeSource
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.Ticket
@@ -142,13 +147,42 @@ class TripStateResolver {
                     ?: trip.overallDelayMinutes
                     ?: retainedDelayMinutes
         }
-        // The progress line represents the passenger's complete route, not a rolling one-hour
-        // time window. This keeps every calling point visible before and during the journey.
-        val originInstant = (originBoardingExpected ?: originBoardingScheduled)?.toInstant()
-        val destinationInstant = (destinationExpected ?: destinationScheduled)?.toInstant()
-        val progressStart = originInstant
-        val progressEnd = destinationInstant
-        val markerStops = resolved.subList(originIndex + 1, destinationIndex)
+        val waitingForBoarding = phase in setOf(
+            PassengerPhase.PRE_TRIP,
+            PassengerPhase.APPROACHING_ORIGIN,
+            PassengerPhase.BOARDING_SOON,
+        )
+        val trackingApproachLeg = waitingForBoarding && originIndex > 0
+        val trackStartIndex = if (trackingApproachLeg) 0 else originIndex
+        val trackEndIndex = if (trackingApproachLeg) originIndex else destinationIndex
+        val trackedStops = buildList {
+            add(resolved[trackStartIndex])
+            resolved.subList(trackStartIndex + 1, trackEndIndex)
+                .filterNot { it.source.isSuppressed }
+                .forEach(::add)
+            add(resolved[trackEndIndex])
+        }
+        val stopPositions = stopPositionsAlongRoute(trackedStops)
+        val trackedLastReportedIndex = trip.lastReportedStationCode?.let { code ->
+            trackedStops.indexOfLast { it.source.station.code == code }.takeIf { it >= 0 }
+        }
+        val progress = when {
+            phase == PassengerPhase.ARRIVED -> PROGRESS_MAX
+            waitingForBoarding && !trackingApproachLeg -> 0
+            trackingApproachLeg && phase == PassengerPhase.BOARDING_SOON &&
+                originEventExpected?.let { !now.isBefore(it.toInstant()) } == true -> PROGRESS_MAX
+            else -> routeProgress(
+                stops = trackedStops,
+                stopPositions = stopPositions,
+                now = now,
+                lastReportedIndex = trackedLastReportedIndex,
+            )
+        }
+        val progressMarkers = if (stopPositions.size > 2) {
+            stopPositions.subList(1, stopPositions.lastIndex)
+        } else {
+            emptyList()
+        }
 
         val disruptionMessage = when {
             serviceCancelled -> trip.messages.firstOrNull() ?: "The train service is cancelled"
@@ -193,11 +227,8 @@ class TripStateResolver {
             },
             carriage = ticket.carriage,
             seat = ticket.seat,
-            progress = timeProgress(progressStart, progressEnd, now),
-            // Space calling points by route order rather than by timetable duration.
-            // Closely timed or duplicated CP timestamps otherwise map several points to
-            // the same physical pixel in Android's fixed-width notification progress bar.
-            progressMarkers = markerPositions(markerStops.size),
+            progress = progress,
+            progressMarkers = progressMarkers,
             message = disruptionMessage ?: staleMessage,
             lastSuccessfulFetchEpochMillis = trip.fetchedAtEpochMillis,
             lastAttemptEpochMillis = if (trip.dataStale) System.currentTimeMillis() else trip.fetchedAtEpochMillis,
@@ -241,31 +272,216 @@ class TripStateResolver {
         serviceHeartbeatEpochMillis = System.currentTimeMillis(),
     )
 
-    private fun timeProgress(start: Instant?, end: Instant?, now: Instant): Int {
-        if (start == null || end == null || !end.isAfter(start)) return 0
-        val duration = Duration.between(start, end).toMillis()
-        val elapsed = Duration.between(start, now).toMillis().coerceIn(0L, duration)
-        return (elapsed * 1000L / duration).toInt()
+    /**
+     * Maps every stop along the tracked route span onto 0..PROGRESS_MAX, with
+     * index 0 anchored at 0 and the final stop anchored at PROGRESS_MAX.
+     *
+     * Prefers cumulative geographic distance when valid coordinates are present
+     * for every stop on the tracked leg, falls back to timetable duration, and
+     * finally to even route-order spacing.
+     */
+    private fun stopPositionsAlongRoute(stops: List<ResolvedStop>): List<Int> {
+        if (stops.size <= 1) return listOf(0)
+        if (stops.size == 2) return listOf(0, PROGRESS_MAX)
+
+        val fractions = routeFractionsByDistance(stops)
+            ?: routeFractionsByTime(stops)
+            ?: List(stops.size) { index -> index.toDouble() / stops.lastIndex.toDouble() }
+
+        val intermediateCount = stops.size - 2
+        var previous = 0
+        val intermediate = (1..intermediateCount).map { index ->
+            val remainingAfter = intermediateCount - index
+            val raw = (fractions[index].coerceIn(0.0, 1.0) * PROGRESS_MAX).roundToInt()
+            val position = raw
+                .coerceAtLeast(previous + 1)
+                .coerceAtMost(PROGRESS_MAX - 1 - remainingAfter)
+            previous = position
+            position
+        }
+
+        return buildList(stops.size) {
+            add(0)
+            addAll(intermediate)
+            add(PROGRESS_MAX)
+        }
+    }
+
+    private fun routeFractionsByDistance(stops: List<ResolvedStop>): List<Double>? {
+        if (stops.any { !it.source.hasValidCoordinates() }) return null
+
+        val cumulative = DoubleArray(stops.size)
+        for (index in 1 until stops.size) {
+            val previous = stops[index - 1].source
+            val current = stops[index].source
+            cumulative[index] = cumulative[index - 1] + haversineMeters(
+                lat1 = requireNotNull(previous.latitude),
+                lon1 = requireNotNull(previous.longitude),
+                lat2 = requireNotNull(current.latitude),
+                lon2 = requireNotNull(current.longitude),
+            )
+        }
+        val totalDistance = cumulative.last()
+        if (totalDistance <= 0.0 || !totalDistance.isFinite()) return null
+
+        return cumulative.map { distance -> (distance / totalDistance).coerceIn(0.0, 1.0) }
+    }
+
+    private fun routeFractionsByTime(stops: List<ResolvedStop>): List<Double>? {
+        val start = stops.first().departureInstant() ?: return null
+        val end = stops.last().arrivalInstant() ?: return null
+        if (!end.isAfter(start)) return null
+
+        val totalMillis = Duration.between(start, end).toMillis().toDouble()
+        val raw = arrayOfNulls<Double>(stops.size)
+        raw[0] = 0.0
+        raw[stops.lastIndex] = 1.0
+
+        for (index in 1 until stops.lastIndex) {
+            val stopInstant = stops[index].stopInstant()
+            if (stopInstant != null) {
+                val elapsed = Duration.between(start, stopInstant).toMillis().coerceIn(0L, totalMillis.toLong())
+                raw[index] = elapsed.toDouble() / totalMillis
+            }
+        }
+
+        val fractions = DoubleArray(stops.size)
+        var lastKnownIndex = 0
+        for (index in 0 until stops.size) {
+            val known = raw[index]
+            if (known != null) {
+                val clampedKnown = if (index == 0) 0.0 else maxOf(fractions[lastKnownIndex], known)
+                if (index > lastKnownIndex + 1) {
+                    val leftValue = fractions[lastKnownIndex]
+                    val span = (index - lastKnownIndex).toDouble()
+                    for (gapIndex in (lastKnownIndex + 1) until index) {
+                        val ratio = (gapIndex - lastKnownIndex).toDouble() / span
+                        fractions[gapIndex] = leftValue + ratio * (clampedKnown - leftValue)
+                    }
+                }
+                fractions[index] = clampedKnown
+                lastKnownIndex = index
+            }
+        }
+        fractions[stops.lastIndex] = 1.0
+        return fractions.toList()
     }
 
     /**
-     * Places every intermediate passenger stop at an evenly spaced position.
-     *
-     * ProgressStyle positions are logical units that Android later maps onto a fairly short
-     * fixed-width line. Merely making timetable-derived positions numerically distinct is not
-     * enough: values such as 620, 621, and 622 can all round to the same screen pixel and their
-     * squares overlap. Route-order spacing guarantees the largest possible visual separation
-     * while preserving every stop in the correct order.
+     * Interpolates current progress along the same 0..PROGRESS_MAX coordinate
+     * system used for [stopPositions] so the moving tracker icon stays aligned
+     * with every stop marker.
      */
-    private fun markerPositions(stopCount: Int): List<Int> {
-        if (stopCount <= 0) return emptyList()
-        val divisor = stopCount + 1L
-        return (1..stopCount).map { index ->
-            // Integer rounding, rather than truncation, keeps the distribution symmetric.
-            ((index * 1000L + divisor / 2L) / divisor)
-                .toInt()
-                .coerceIn(1, 999)
+    private fun routeProgress(
+        stops: List<ResolvedStop>,
+        stopPositions: List<Int>,
+        now: Instant,
+        lastReportedIndex: Int?,
+    ): Int {
+        val reportedPosition = lastReportedIndex
+            ?.takeIf { it in stopPositions.indices }
+            ?.let { stopPositions[it] }
+            ?: 0
+
+        if (stops.size < 2 || stopPositions.size != stops.size) {
+            return reportedPosition.coerceIn(0, PROGRESS_MAX)
         }
+
+        val arrivals = stops.mapIndexed { index, stop ->
+            if (index == 0) stop.arrivalInstant() ?: stop.departureInstant()
+            else stop.arrivalInstant()
+        }
+        val departures = stops.mapIndexed { index, stop ->
+            if (index == stops.lastIndex) stop.departureInstant() ?: stop.arrivalInstant()
+            else stop.departureInstant()
+        }
+
+        // If the train is currently dwelling at a stop, pin progress to that stop.
+        for (index in stops.indices) {
+            val arrival = arrivals[index]
+            val departure = departures[index]
+            if (arrival != null && departure != null && !now.isBefore(arrival) && !now.isAfter(departure)) {
+                return maxOf(stopPositions[index], reportedPosition).coerceIn(0, PROGRESS_MAX)
+            }
+        }
+
+        var leftIndex: Int? = null
+        var leftInstant: Instant? = null
+        for (index in stops.indices) {
+            val candidate = departures[index] ?: arrivals[index] ?: continue
+            if (!candidate.isAfter(now)) {
+                leftIndex = index
+                leftInstant = candidate
+            }
+        }
+
+        if (leftIndex == null || leftInstant == null) {
+            return reportedPosition.coerceIn(0, PROGRESS_MAX)
+        }
+        if (leftIndex == stops.lastIndex) {
+            return PROGRESS_MAX
+        }
+
+        var rightIndex: Int? = null
+        var rightInstant: Instant? = null
+        for (index in (leftIndex + 1) until stops.size) {
+            val candidate = arrivals[index] ?: departures[index] ?: continue
+            if (!candidate.isBefore(now)) {
+                rightIndex = index
+                rightInstant = candidate
+                break
+            }
+        }
+
+        if (rightIndex == null || rightInstant == null) {
+            return PROGRESS_MAX
+        }
+
+        val interpolated = if (rightInstant.isAfter(leftInstant)) {
+            val legDuration = Duration.between(leftInstant, rightInstant).toMillis().toDouble()
+            val legElapsed = Duration.between(leftInstant, now).toMillis().coerceIn(0L, legDuration.toLong()).toDouble()
+            val fraction = legElapsed / legDuration
+            (stopPositions[leftIndex] + fraction * (stopPositions[rightIndex] - stopPositions[leftIndex])).roundToInt()
+        } else {
+            stopPositions[leftIndex]
+        }
+
+        return maxOf(interpolated, reportedPosition).coerceIn(0, PROGRESS_MAX)
+    }
+
+    private fun ResolvedStop.arrivalInstant(): Instant? =
+        (expectedArrival ?: scheduledArrival ?: expectedDeparture ?: scheduledDeparture)?.toInstant()
+
+    private fun ResolvedStop.departureInstant(): Instant? =
+        (expectedDeparture ?: scheduledDeparture ?: expectedArrival ?: scheduledArrival)?.toInstant()
+
+    private fun ResolvedStop.stopInstant(): Instant? =
+        (expectedArrival ?: expectedDeparture ?: scheduledArrival ?: scheduledDeparture)?.toInstant()
+
+    private fun TrainStop.hasValidCoordinates(): Boolean {
+        val lat = latitude ?: return false
+        val lon = longitude ?: return false
+        if (!lat.isFinite() || !lon.isFinite()) return false
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return false
+        return lat != 0.0 || lon != 0.0
+    }
+
+    private fun haversineMeters(
+        lat1: Double,
+        lon1: Double,
+        lat2: Double,
+        lon2: Double,
+    ): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val radLat1 = Math.toRadians(lat1)
+        val radLat2 = Math.toRadians(lat2)
+        val sinHalfLat = sin(dLat / 2.0)
+        val sinHalfLon = sin(dLon / 2.0)
+        val a = sinHalfLat * sinHalfLat +
+            cos(radLat1) * cos(radLat2) * sinHalfLon * sinHalfLon
+        val c = 2.0 * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
+        return EARTH_RADIUS_METERS * c
     }
 
     private fun resolveStops(
@@ -417,6 +633,8 @@ class TripStateResolver {
         if (this == ExpectedTimeSource.UNKNOWN) other else this
 
     private companion object {
+        const val PROGRESS_MAX = 1000
+        const val EARTH_RADIUS_METERS = 6_371_000.0
         val ARRIVAL_TIME_FALLBACK_GRACE: Duration = Duration.ofMinutes(20)
         val RETAINED_DELAY_MAX_AGE: Duration = Duration.ofMinutes(5)
     }

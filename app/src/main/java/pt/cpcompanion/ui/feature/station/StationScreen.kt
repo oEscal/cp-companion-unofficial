@@ -8,12 +8,12 @@ package pt.cpcompanion.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -40,56 +40,66 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import pt.cpcompanion.R
 import pt.cpcompanion.domain.StationTimeZoneResolver
+import pt.cpcompanion.domain.TrainType
+import pt.cpcompanion.domain.expectedEventTime
+import pt.cpcompanion.domain.isFinished
+import pt.cpcompanion.domain.isVisibleOnBoard
+import pt.cpcompanion.domain.matchesBoardFilters
 import pt.cpcompanion.model.StationBoardEntry
+import pt.cpcompanion.ui.components.ScrollToTopLazyColumn
+import pt.cpcompanion.ui.components.BoardTimeRange
+import pt.cpcompanion.ui.components.TrainFavoriteButton
+import pt.cpcompanion.ui.theme.labelResource
+import pt.cpcompanion.ui.theme.trainCardPalette
 
 @Composable
 internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
     val screen = state.screen as? AppScreen.StationScreen
     val lifecycleOwner = LocalLifecycleOwner.current
     var query by rememberSaveable(screen?.station?.code) { mutableStateOf("") }
+    var showPast by rememberSaveable(screen?.station?.code, state.stationBoardDate) { mutableStateOf(false) }
+    var filtersExpanded by rememberSaveable(screen?.station?.code) { mutableStateOf(false) }
+    var selectedTypeNames by rememberSaveable(screen?.station?.code) { mutableStateOf("") }
+    var fromMinute by rememberSaveable(screen?.station?.code) { mutableStateOf<Int?>(null) }
+    var untilMinute by rememberSaveable(screen?.station?.code) { mutableStateOf<Int?>(null) }
+    val selectedTypes = selectedTypeNames.split(',').filter(String::isNotBlank).map(TrainType::valueOf).toSet()
+    val availableTypes = (state.stationBoard.map { TrainType.resolve(it.serviceCode, it.serviceName) } + selectedTypes)
+        .distinct().sortedBy(TrainType::ordinal)
+    val hasFilters = selectedTypes.isNotEmpty() || fromMinute != null || untilMinute != null
+    val stationZone = screen?.station?.let { StationTimeZoneResolver.resolve(it) } ?: ZoneId.systemDefault()
+    var now by remember(stationZone) { mutableStateOf(ZonedDateTime.now(stationZone)) }
+    val selectedDate = runCatching { LocalDate.parse(state.stationBoardDate) }.getOrDefault(now.toLocalDate())
     val normalizedQuery = query.trim().lowercase().removeAccents()
-    val visibleEntries = remember(state.stationBoard, normalizedQuery) {
-        if (normalizedQuery.isBlank()) {
-            state.stationBoard
-        } else {
-            state.stationBoard.filter { it.matches(normalizedQuery) }
+    val visibleEntries = remember(state.stationBoard, normalizedQuery, state.boardDepartures, selectedDate, showPast, now, selectedTypes, fromMinute, untilMinute) {
+        state.stationBoard.filter { entry ->
+            entry.isVisibleOnBoard(selectedDate, state.boardDepartures, showPast, now) &&
+                entry.matchesBoardFilters(selectedTypes, fromMinute, untilMinute, state.boardDepartures, stationZone) &&
+                (normalizedQuery.isBlank() || entry.matches(normalizedQuery))
         }
     }
-    val stationZone = screen?.station?.let { StationTimeZoneResolver.resolve(it) } ?: ZoneId.systemDefault()
 
-    LaunchedEffect(lifecycleOwner, screen?.station?.code, state.boardDepartures, state.stationBoardDate) {
+    LaunchedEffect(lifecycleOwner, screen?.station?.code, state.boardDepartures, state.stationBoardDate, stationZone) {
         if (screen == null) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
+                now = ZonedDateTime.now(stationZone)
                 delay(30_000)
                 viewModel.refreshCurrentStationBoard()
             }
         }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        state.selectedStationDetails?.let { details ->
-            item {
-                Card(shape = RoundedCornerShape(32.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(details.name, style = MaterialTheme.typography.headlineMedium)
-                        details.trainLine?.let { Text(it) }
-                        details.address?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        if (details.services.isNotEmpty()) Text(details.services.joinToString(" · "))
-                    }
-                }
-            }
-        }
         item {
             ServiceDateField(
                 value = state.stationBoardDate,
@@ -109,7 +119,7 @@ internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = state.boardDepartures,
                     onClick = { viewModel.setBoardDepartures(true) },
@@ -120,6 +130,45 @@ internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
                     onClick = { viewModel.setBoardDepartures(false) },
                     label = { Text(stringResource(R.string.arrivals)) },
                 )
+                if (selectedDate == now.toLocalDate()) {
+                    FilterChip(
+                        selected = showPast,
+                        onClick = { showPast = !showPast },
+                        label = { Text(stringResource(R.string.show_past_trains)) },
+                    )
+                }
+                FilterChip(
+                    selected = filtersExpanded || hasFilters,
+                    onClick = { filtersExpanded = !filtersExpanded },
+                    label = { Text(stringResource(R.string.train_filters)) },
+                )
+            }
+        }
+        if (filtersExpanded) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.train_type), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = selectedTypes.isEmpty(),
+                            onClick = { selectedTypeNames = "" },
+                            label = { Text(stringResource(R.string.all_train_types)) },
+                        )
+                        availableTypes.forEach { type ->
+                            FilterChip(
+                                selected = type in selectedTypes,
+                                onClick = {
+                                    val updated = selectedTypes.toMutableSet().apply {
+                                        if (!add(type)) remove(type)
+                                    }
+                                    selectedTypeNames = updated.joinToString(",") { it.name }
+                                },
+                                label = { Text(stringResource(type.labelResource())) },
+                            )
+                        }
+                    }
+                    BoardTimeRange(fromMinute, untilMinute, { fromMinute = it }, { untilMinute = it })
+                }
             }
         }
         if (state.boardLoading && state.stationBoard.isEmpty()) {
@@ -135,15 +184,19 @@ internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
         if (visibleEntries.isEmpty() && !state.boardLoading) {
             item {
                 ExpressiveInfoCard(
-                    title = if (normalizedQuery.isBlank()) {
+                    title = if (normalizedQuery.isBlank() && !hasFilters) {
                         stringResource(R.string.no_services)
                     } else {
                         stringResource(R.string.no_matching_trips)
                     },
-                    body = if (normalizedQuery.isBlank()) {
-                        stringResource(R.string.no_services_for_date)
-                    } else {
+                    body = if (hasFilters) {
+                        stringResource(R.string.no_matching_train_filters)
+                    } else if (normalizedQuery.isNotBlank()) {
                         stringResource(R.string.no_matching_trips_body)
+                    } else if (selectedDate == now.toLocalDate() && !showPast) {
+                        stringResource(R.string.no_upcoming_services_body)
+                    } else {
+                        stringResource(R.string.no_services_for_date)
                     },
                 )
             }
@@ -155,7 +208,9 @@ internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
             BoardEntryCard(
                 entry = entry,
                 departures = state.boardDepartures,
-                stationZone = stationZone,
+                now = now,
+                favorite = entry.trainNumber in state.favoriteTrainNumbers,
+                onToggleFavorite = { viewModel.toggleFavoriteTrain(entry.trainNumber) },
                 onClick = { viewModel.openBoardTrip(entry) },
             )
         }
@@ -166,27 +221,19 @@ internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
 private fun BoardEntryCard(
     entry: StationBoardEntry,
     departures: Boolean,
-    stationZone: ZoneId,
+    now: ZonedDateTime,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
 ) {
     val scheduled = if (departures) entry.scheduledDeparture else entry.scheduledArrival
-    val expected = if (departures) entry.expectedDeparture else entry.expectedArrival
+    val expected = entry.expectedEventTime(departures, now.zone)?.format(DateTimeFormatter.ofPattern("HH:mm"))
+        ?: if (departures) entry.expectedDeparture else entry.expectedArrival
     val delay = entry.delayMinutes ?: 0
-    val finished = entry.isFinished(departures, stationZone)
-    val containerColor = when {
-        entry.isCancelled -> MaterialTheme.colorScheme.errorContainer
-        finished -> MaterialTheme.colorScheme.surfaceVariant
-        delay >= 10 -> MaterialTheme.colorScheme.errorContainer
-        delay > 0 -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val contentColor = when {
-        entry.isCancelled -> MaterialTheme.colorScheme.onErrorContainer
-        finished -> MaterialTheme.colorScheme.onSurfaceVariant
-        delay >= 10 -> MaterialTheme.colorScheme.onErrorContainer
-        delay > 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
+    val finished = entry.isFinished(departures, now)
+    val palette = trainCardPalette(entry.serviceCode, entry.serviceName)
+    val containerColor = palette.container
+    val contentColor = palette.content
 
     Card(
         onClick = onClick,
@@ -209,14 +256,14 @@ private fun BoardEntryCard(
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(
-                    stringResource(
-                        R.string.service_train_number,
-                        entry.serviceName ?: stringResource(R.string.train),
-                        entry.trainNumber,
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.service_train_number, entry.serviceName ?: stringResource(R.string.train), entry.trainNumber),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TrainFavoriteButton(entry.trainNumber, favorite, onToggleFavorite)
+                }
                 Text(
                     if (departures) {
                         entry.destination?.name ?: stringResource(R.string.unknown_destination)
@@ -295,30 +342,3 @@ private fun StationBoardEntry.matches(normalizedQuery: String): Boolean = listOf
     .lowercase()
     .removeAccents()
     .contains(normalizedQuery)
-
-private fun StationBoardEntry.isFinished(
-    departures: Boolean,
-    zoneId: ZoneId,
-    now: ZonedDateTime = ZonedDateTime.now(zoneId),
-): Boolean {
-    val date = runCatching { LocalDate.parse(serviceDate) }.getOrNull() ?: return false
-    if (date.isBefore(now.toLocalDate())) return true
-    if (date.isAfter(now.toLocalDate())) return false
-
-    val eventTime = if (departures) {
-        expectedDeparture ?: scheduledDeparture ?: expectedArrival ?: scheduledArrival
-    } else {
-        expectedArrival ?: scheduledArrival ?: expectedDeparture ?: scheduledDeparture
-    }
-    val time = eventTime?.let(::parseBoardTime) ?: return false
-    return !ZonedDateTime.of(date, time, zoneId).isAfter(now)
-}
-
-private fun parseBoardTime(value: String): LocalTime? {
-    val match = BOARD_TIME_PATTERN.find(value.trim()) ?: return null
-    return runCatching {
-        LocalTime.of(match.groupValues[1].toInt(), match.groupValues[2].toInt())
-    }.getOrNull()
-}
-
-private val BOARD_TIME_PATTERN = Regex("(?:^|T|\\s)([01]\\d|2[0-3]):([0-5]\\d)")

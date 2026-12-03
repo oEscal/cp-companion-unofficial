@@ -26,8 +26,8 @@ android {
         applicationId = "pt.cpcompanion"
         minSdk = 30
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.0.0"
+        versionCode = 13
+        versionName = "1.0.1-beta.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -127,6 +127,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.pdfbox.android) {
+        // Ticket import reads text only; public-key encryption and signatures are unsupported.
+        exclude(group = "org.bouncycastle")
+    }
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
