@@ -296,9 +296,9 @@ androidx.sqlite:sqlite-framework-android:2.6.2
 The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
 Metadata: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.6.2/sqlite-framework-android-2.6.2.pom
 
-androidx.startup:startup-runtime:1.1.1
+androidx.startup:startup-runtime:1.2.0
 The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
-Metadata: https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.pom
+Metadata: https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.2.0/startup-runtime-1.2.0.pom
 
 androidx.tracing:tracing-ktx:1.2.0
 The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
@@ -333,25 +333,17 @@ The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICE
 Metadata: https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.pom
 Inherited license: https://repo.maven.apache.org/maven2/com/google/guava/guava-parent/26.0-android/guava-parent-26.0-android.pom
 
-com.squareup.okhttp3:okhttp:4.12.0
-The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
-Metadata: https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.pom
+com.squareup.okhttp3:okhttp-android:5.5.1
+The Apache Software License, Version 2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
+Metadata: https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp-android/5.5.1/okhttp-android-5.5.1.pom
 
-com.squareup.okio:okio-jvm:3.9.1
+com.squareup.okio:okio-jvm:3.18.1
 The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
-Metadata: https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.9.1/okio-jvm-3.9.1.pom
+Metadata: https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.18.1/okio-jvm-3.18.1.pom
 
 com.tom-roush:pdfbox-android:2.0.27.0
 The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
 Metadata: https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.27.0/pdfbox-android-2.0.27.0.pom
-
-org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.21
-The Apache License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
-Metadata: https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.pom
-
-org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.21
-The Apache License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
-Metadata: https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.pom
 
 org.jetbrains.kotlin:kotlin-stdlib:2.4.21
 Apache-2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
@@ -447,6 +439,7 @@ androidx.savedstate:savedstate-compose-android:1.5.0 / META-INF/androidx/savedst
 androidx.savedstate:savedstate-ktx:1.5.0 / META-INF/androidx/savedstate/savedstate-ktx/LICENSE.txt
 androidx.sqlite:sqlite-android:2.6.2 / META-INF/androidx/sqlite/sqlite/LICENSE.txt
 androidx.sqlite:sqlite-framework-android:2.6.2 / META-INF/androidx/sqlite/sqlite-framework/LICENSE.txt
+androidx.startup:startup-runtime:1.2.0 / META-INF/androidx/startup/startup-runtime/LICENSE.txt
 androidx.window:window-core-android:1.5.0 / META-INF/androidx/window/window-core/LICENSE.txt
 androidx.window:window:1.5.0 / META-INF/androidx/window/window/LICENSE.txt
 androidx.work:work-runtime-ktx:2.12.0 / META-INF/androidx/work/work-runtime-ktx/LICENSE.txt
@@ -880,15 +873,6 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-Embedded notice for:
-com.squareup.okhttp3:okhttp:4.12.0 / okhttp3/internal/publicsuffix/NOTICE
-
-Note that publicsuffixes.gz is compiled from The Public Suffix List:
-https://publicsuffix.org/list/public_suffix_list.dat
-
-It is subject to the terms of the Mozilla Public License, v. 2.0:
-https://mozilla.org/MPL/2.0/
 
 Apache-2.0.txt
 
@@ -1470,6 +1454,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
 
-OkHttp includes Mozilla Public Suffix List data under MPL-2.0.
+OkHttp Android bundles Public Suffix List data in assets/PublicSuffixDatabase.list under MPL-2.0.
 Source: https://publicsuffix.org/list/public_suffix_list.dat
-The original public suffix notice is included above. CP Companion does not modify that data.
+The MPL-2.0 text is included above. CP Companion does not modify that data.

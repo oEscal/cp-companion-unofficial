@@ -43,7 +43,7 @@ def generate() -> str:
         sections.append('Embedded notice for:\n' + '\n'.join(sorted(sources)) + '\n\n' + text)
     for name in ('Apache-2.0.txt', 'MPL-2.0.txt'):
         sections.append(name + '\n\n' + (ROOT / 'docs/third-party' / name).read_text().strip())
-    sections.append('OkHttp includes Mozilla Public Suffix List data under MPL-2.0.\nSource: https://publicsuffix.org/list/public_suffix_list.dat\nThe original public suffix notice is included above. CP Companion does not modify that data.')
+    sections.append('OkHttp Android bundles Public Suffix List data in assets/PublicSuffixDatabase.list under MPL-2.0.\nSource: https://publicsuffix.org/list/public_suffix_list.dat\nThe MPL-2.0 text is included above. CP Companion does not modify that data.')
     return '\n\n'.join(sections) + '\n'
 
 
