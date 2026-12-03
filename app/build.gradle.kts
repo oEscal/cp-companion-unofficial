@@ -1,10 +1,18 @@
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.Exec
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+abstract class GenerateThirdPartyNoticesTask : Exec() {
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
 }
 
 val generatedThirdPartyNoticesAssets = layout.buildDirectory.dir("generated/third-party-notices/assets")
@@ -64,8 +72,6 @@ android {
         compose = true
     }
 
-    sourceSets.getByName("main").assets.srcDir(generatedThirdPartyNoticesAssets)
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -106,23 +112,30 @@ tasks.register("exportReleaseDependencies") {
     }
 }
 
-tasks.register<Exec>("generateThirdPartyNotices") {
+val generateThirdPartyNotices = tasks.register<GenerateThirdPartyNoticesTask>("generateThirdPartyNotices") {
     val dependencyReport = layout.buildDirectory.file("reports/release-dependencies.tsv")
     val generator = rootProject.file("tools/generate_notices.py")
     val inventory = rootProject.file("docs/third-party/dependencies.json")
-    val generatedNotices = generatedThirdPartyNoticesAssets.map { it.file("third-party-notices.txt") }
 
+    outputDirectory.set(generatedThirdPartyNoticesAssets)
     dependsOn("exportReleaseDependencies")
     inputs.file(dependencyReport)
     inputs.files(configurations.getByName("releaseRuntimeClasspath"))
     inputs.file(generator)
     inputs.file(inventory)
-    outputs.file(generatedNotices)
-    commandLine("python3", generator.absolutePath, "--output", generatedNotices.get().asFile.absolutePath)
+    commandLine("python3", generator.absolutePath)
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf("--output", outputDirectory.file("third-party-notices.txt").get().asFile.absolutePath)
+    })
 }
 
-tasks.named("preBuild") {
-    dependsOn("generateThirdPartyNotices")
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            generateThirdPartyNotices,
+            GenerateThirdPartyNoticesTask::outputDirectory,
+        )
+    }
 }
 
 ksp {
