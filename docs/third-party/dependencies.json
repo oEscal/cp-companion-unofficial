@@ -1,5 +1,25 @@
 [
   {
+    "coordinate": "com.google.android.gms:play-services-base:18.5.0",
+    "licenses": [{"name": "Android Software Development Kit License", "url": "https://developer.android.com/studio/terms.html"}],
+    "pom": "https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-base/18.5.0/play-services-base-18.5.0.pom"
+  },
+  {
+    "coordinate": "com.google.android.gms:play-services-basement:18.9.0",
+    "licenses": [{"name": "Android Software Development Kit License", "url": "https://developer.android.com/studio/terms.html"}],
+    "pom": "https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-basement/18.9.0/play-services-basement-18.9.0.pom"
+  },
+  {
+    "coordinate": "com.google.android.gms:play-services-tasks:18.2.0",
+    "licenses": [{"name": "Android Software Development Kit License", "url": "https://developer.android.com/studio/terms.html"}],
+    "pom": "https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-tasks/18.2.0/play-services-tasks-18.2.0.pom"
+  },
+  {
+    "coordinate": "com.google.android.gms:play-services-wearable:20.0.1",
+    "licenses": [{"name": "Android Software Development Kit License", "url": "https://developer.android.com/studio/terms.html"}],
+    "pom": "https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-wearable/20.0.1/play-services-wearable-20.0.1.pom"
+  },
+  {
     "coordinate": "androidx.activity:activity-compose:1.13.0",
     "licenses": [
       {

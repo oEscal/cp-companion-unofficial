@@ -143,6 +143,13 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":wear-shared"))
+    implementation(libs.play.services.wearable)
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Google Play services must not bring a Fragment version incompatible with Activity Result APIs")
+        }
+    }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
 

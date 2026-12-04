@@ -1,0 +1,102 @@
+package pt.cpcompanion.wear
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import pt.cpcompanion.wear.shared.WearProtocol
+
+class MainActivity : ComponentActivity() {
+    private val selectedTicket = MutableStateFlow<String?>(null)
+    private val notificationsEnabled = MutableStateFlow(false)
+    private val promotionEnabled = MutableStateFlow(true)
+    private val repository get() = (application as WearApplication).repository
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationsEnabled.value = granted
+        lifecycleScope.launch { repository.refresh(); repository.synchronize() }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        selectedTicket.value = savedInstanceState?.getString(WearNotifications.EXTRA_TICKET_ID) ?: ticketFromIntent(intent)
+        setContent {
+            val entries by repository.entries.collectAsStateWithLifecycle()
+            val loaded by repository.loaded.collectAsStateWithLifecycle()
+            val selected by selectedTicket.collectAsStateWithLifecycle()
+            val enabled by notificationsEnabled.collectAsStateWithLifecycle()
+            val promoted by promotionEnabled.collectAsStateWithLifecycle()
+            BackHandler(selected != null) { selectedTicket.value = null }
+            WearApp(
+                entries = entries, loaded = loaded, selectedTicketId = selected,
+                notificationsEnabled = enabled, promotionEnabled = promoted,
+                onSelect = { selectedTicket.value = it },
+                onEnableNotifications = ::enableNotifications,
+                onPromotionSettings = {
+                    openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                },
+                onSync = { lifecycleScope.launch { repository.synchronize() } },
+                onShowNotification = { id -> lifecycleScope.launch { repository.showAgain(id) } },
+            )
+        }
+        lifecycleScope.launch { repository.synchronize() }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("permission_requested", false)
+        ) {
+            getPreferences(MODE_PRIVATE).edit { putBoolean("permission_requested", true) }
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val manager = getSystemService(NotificationManager::class.java)
+        notificationsEnabled.value = WearNotifications(this).canPostTracking()
+        promotionEnabled.value = manager.canPostPromotedNotifications()
+        lifecycleScope.launch { repository.refresh() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ticketFromIntent(intent)?.let { selectedTicket.value = it }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(WearNotifications.EXTRA_TICKET_ID, selectedTicket.value)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun enableNotifications() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        ) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    private fun openSettings(intent: Intent) {
+        try { startActivity(intent) }
+        catch (_: ActivityNotFoundException) {
+            runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+        }
+    }
+}
+
+internal fun ticketFromIntent(intent: Intent): String? = (
+    intent.getStringExtra(WearNotifications.EXTRA_TICKET_ID) ?: intent.data?.takeIf {
+        it.scheme == "cpcompanion" && it.host == "trip" && it.pathSegments.size == 1
+    }?.lastPathSegment
+    )?.takeIf(WearProtocol::validTicketId)

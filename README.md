@@ -30,6 +30,12 @@ During the journey, the notification continues to show delays and the time remai
 
 For a PDF ticket, open **Tickets > Choose PDF**, or open/share a PDF with CP Companion from your file manager. Check the prefilled train, date, stations, times, reference, carriage, and seat. For return tickets, use **Next journey** to review the other direction, then **Confirm and save** to save all journeys. Cancelling discards the entire import. Unfinished edits and review progress survive Android process recreation through encrypted saved state. Matching SMS/PDF imports reuse the same ticket and retain tracking preferences. PDF processing stays on the device; original text-based CP PDFs are supported (up to 10 MB and 20 pages), including services without assigned seats. Scans and password-protected PDFs are not supported.
 
+## Wear OS companion
+
+The companion targets **Wear OS 7 or newer** and shows native live tracking notifications. During boarding it prioritizes carriage and seat; opening the notification's trip action shows the journey on the watch, with large seat details, platform, times, delays, service information, and calling points. Phone and watch use the same boarding-display rule. Journey alerts follow the phone's boarding, destination, arrival, and cancellation events.
+
+Install the phone APK on your Android phone and `cp-companion-wear.apk` on the paired watch, open the watch app once, and allow notifications. Both APKs must come from matching builds with the same signing certificate. Start tracking on the phone; the watch receives the data through Google Play services. Live Updates require notification permission and promotion enabled; the watch manufacturer controls their exact appearance. The companion shows cached data when disconnected and marks old data as stale. Dismissing its notification does not stop phone tracking. [Setup, builds, and test scenarios](docs/WEAR_OS.md).
+
 ## Screenshots
 
 Ongoing trip progress uses an Android Live Update. Ticket-import confirmations and event alerts, such as boarding and arrival notices, are standard notifications.

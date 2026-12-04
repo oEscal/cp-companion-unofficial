@@ -1,0 +1,98 @@
+package pt.cpcompanion.wear
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.wear.compose.material3.MaterialTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import pt.cpcompanion.model.PassengerPhase
+import pt.cpcompanion.wear.shared.WatchEntry
+import pt.cpcompanion.wear.shared.WearJourney
+import pt.cpcompanion.wear.shared.WearLifecycle
+import pt.cpcompanion.wear.shared.WearProtocol
+import pt.cpcompanion.wear.shared.WearUpdate
+
+@RunWith(AndroidJUnit4::class)
+class WearJourneyDeviceTest {
+    @get:Rule val compose = createComposeRule()
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val id = "00000000-0000-0000-0000-000000000001"
+    private val now = System.currentTimeMillis()
+    private fun entry() = WatchEntry(WearUpdate(ticketId = id, sessionId = "test-session", revision = now,
+        lifecycle = WearLifecycle.ACTIVE, journey = WearJourney(trainNumber = "133", serviceDate = "2026-12-04",
+            phase = PassengerPhase.BOARDING_SOON, originName = "Aveiro", destinationName = "Porto",
+            carriage = "24", seat = "107A", lastSuccessfulFetchEpochMillis = now)))
+
+    @Test fun boardingViewRetainsLongSeatAndTwoDigitCarriage() {
+        compose.setContent { MaterialTheme { BoardingValues(entry().update.journey!!) } }
+        compose.onNodeWithTag("boarding-carriage").assertTextEquals("24")
+        compose.onNodeWithTag("boarding-seat").assertTextEquals("107A")
+    }
+
+    @Test fun missingCarriageDoesNotHideKnownSeat() {
+        compose.setContent { MaterialTheme { BoardingValues(entry().update.journey!!.copy(carriage = null)) } }
+        compose.onNodeWithTag("boarding-carriage").assertTextEquals(context.getString(R.string.not_provided))
+        compose.onNodeWithTag("boarding-seat").assertTextEquals("107A")
+    }
+
+    @Test fun nativeNotificationPromotesTrackingAndOpensWatchTrip() {
+        val factory = WearNotifications(context).apply { createChannels() }
+        val notification = factory.buildTracking(entry(), now)
+        assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+        assertTrue(notification.extras.getString(Notification.EXTRA_TITLE)!!.contains("107A"))
+        assertEquals(context.packageName, notification.contentIntent.creatorPackage)
+        assertEquals(1, notification.actions.size)
+        assertNotNull(notification.deleteIntent)
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+    }
+
+    @Test fun staleNotificationDoesNotRequestPromotionOrRunCountdown() {
+        val factory = WearNotifications(context).apply { createChannels() }
+        val notification = factory.buildTracking(entry(), now + WearProtocol.STALE_AFTER_MILLIS)
+        assertFalse(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+        assertFalse(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue(notification.extras.getString(Notification.EXTRA_TEXT)!!.contains(context.getString(R.string.stale_data)))
+    }
+
+    @Test fun boardingWithoutSeatInformationKeepsEventCountdown() {
+        val base = entry()
+        val missing = base.copy(update = base.update.copy(journey = base.update.journey!!.copy(
+            carriage = null, seat = null, expectedEventEpochMillis = now + 60_000)))
+        val factory = WearNotifications(context).apply { createChannels() }
+        val notification = factory.buildTracking(missing, now)
+        assertTrue(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(context.getString(R.string.boarding_soon), notification.extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    @Test fun tripRoutingDistinguishesMultipleJourneysAndRejectsBadIds() {
+        val other = "00000000-0000-0000-0000-000000000002"
+        assertEquals(id, ticketFromIntent(Intent().setData(Uri.parse("cpcompanion://trip/$id"))))
+        assertEquals(other, ticketFromIntent(Intent().putExtra(WearNotifications.EXTRA_TICKET_ID, other)))
+        assertNull(ticketFromIntent(Intent().setData(Uri.parse("https://example.com/trip/$id"))))
+        assertNull(ticketFromIntent(Intent().putExtra(WearNotifications.EXTRA_TICKET_ID, "bad-id")))
+    }
+
+    @Test fun encryptedCacheRestoresDismissalAndDoesNotContainPlainSeatData() {
+        val cache = EncryptedWearCache(context, "test-journeys.enc")
+        val data = WearProtocol.json.encodeToString(WatchEntry.serializer(), entry().copy(dismissedSessionId = "test-session"))
+        cache.write(data)
+        assertEquals(data, EncryptedWearCache(context, "test-journeys.enc").read())
+        assertFalse(context.getFileStreamPath("test-journeys.enc").readBytes().toString(Charsets.UTF_8).contains("Aveiro"))
+        val file = context.getFileStreamPath("test-journeys.enc")
+        assertTrue(file.renameTo(java.io.File(file.path + ".bak")))
+        assertEquals(data, EncryptedWearCache(context, "test-journeys.enc").read())
+        context.deleteFile("test-journeys.enc")
+    }
+}

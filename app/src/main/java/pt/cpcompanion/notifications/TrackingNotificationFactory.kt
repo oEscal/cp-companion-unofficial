@@ -23,6 +23,7 @@ import pt.cpcompanion.model.ExpectedTimeSource
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.tracking.TrainTrackingService
+import pt.cpcompanion.wear.shared.WearProtocol
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -94,6 +95,7 @@ class TrackingNotificationFactory(private val context: Context) {
             else -> return
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .extend(NotificationCompat.WearableExtender().setBridgeTag(WearProtocol.JOURNEY_BRIDGE_TAG))
             .setSmallIcon(iconFor(snapshot.phase))
             .setContentTitle(title)
             .setContentText(text)
@@ -129,6 +131,7 @@ class TrackingNotificationFactory(private val context: Context) {
         val eventEpochMillis = snapshot.expectedEventEpochMillis
             ?: snapshot.scheduledEventEpochMillis
         return NotificationCompat.Builder(context, CHANNEL_TRACKING)
+            .extend(NotificationCompat.WearableExtender().setBridgeTag(WearProtocol.JOURNEY_BRIDGE_TAG))
             .setSmallIcon(iconFor(snapshot.phase))
             .setContentTitle(content.title)
             .setContentText(content.text)
@@ -212,6 +215,7 @@ class TrackingNotificationFactory(private val context: Context) {
             )
         }
         return Notification.Builder(context, CHANNEL_TRACKING)
+            .extend(Notification.WearableExtender().setBridgeTag(WearProtocol.JOURNEY_BRIDGE_TAG))
             .setSmallIcon(iconFor(snapshot.phase))
             .setContentTitle(content.title)
             .setContentText(content.text)

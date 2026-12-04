@@ -20,8 +20,8 @@ def error(message: str) -> None:
     ERRORS.append(message)
 
 
-def parse_xml_files() -> None:
-    for path in sorted(RES.rglob("*.xml")) + [APP / "src" / "main" / "AndroidManifest.xml"]:
+def parse_xml_files(app: Path = APP) -> None:
+    for path in sorted((app / "src/main/res").rglob("*.xml")) + [app / "src/main/AndroidManifest.xml"]:
         try:
             ET.parse(path)
         except ET.ParseError as exc:
@@ -44,11 +44,18 @@ def values_resources(path: Path) -> dict[tuple[str, str], Path]:
     return result
 
 
-def check_translation_parity() -> None:
-    default = values_resources(RES / "values")
-    portuguese = values_resources(RES / "values-pt")
+def check_translation_parity(res: Path = RES) -> None:
+    default = values_resources(res / "values")
+    portuguese = values_resources(res / "values-pt")
+    nontranslatable = set()
+    for xml in (res / "values").glob("*.xml"):
+        try:
+            nontranslatable.update((child.tag, child.get("name")) for child in ET.parse(xml).getroot()
+                                  if child.get("translatable") == "false")
+        except ET.ParseError:
+            continue
     translatable_tags = {"string", "plurals", "string-array"}
-    missing_pt = sorted(k for k in default if k[0] in translatable_tags and k not in portuguese)
+    missing_pt = sorted(k for k in default if k[0] in translatable_tags and k not in nontranslatable and k not in portuguese)
     extra_pt = sorted(k for k in portuguese if k[0] in translatable_tags and k not in default)
     for tag, name in missing_pt:
         error(f"Portuguese resource missing: {tag}/{name}")
@@ -56,9 +63,9 @@ def check_translation_parity() -> None:
         error(f"Portuguese resource has no default counterpart: {tag}/{name}")
 
 
-def collect_declared_resources() -> set[tuple[str, str]]:
+def collect_declared_resources(res: Path = RES) -> set[tuple[str, str]]:
     declared: set[tuple[str, str]] = set()
-    for child in RES.iterdir():
+    for child in res.iterdir():
         if not child.is_dir():
             continue
         resource_type = child.name.split("-", 1)[0]
@@ -73,18 +80,18 @@ def collect_declared_resources() -> set[tuple[str, str]]:
     return declared
 
 
-def check_resource_references() -> None:
-    declared = collect_declared_resources()
+def check_resource_references(app: Path = APP) -> None:
+    declared = collect_declared_resources(app / "src/main/res")
     kotlin_ref = re.compile(r"\bR\.(\w+)\.(\w+)\b")
     xml_ref = re.compile(r"@(?:\+)?([a-zA-Z_]+)/(\w[\w.]*)")
     references: set[tuple[str, str, Path]] = set()
 
-    for path in sorted((APP / "src").rglob("*.kt")):
+    for path in sorted((app / "src").rglob("*.kt")):
         text = path.read_text(encoding="utf-8")
         for resource_type, name in kotlin_ref.findall(text):
             references.add((resource_type, name, path))
 
-    for path in sorted((APP / "src").rglob("*.xml")):
+    for path in sorted((app / "src").rglob("*.xml")):
         text = path.read_text(encoding="utf-8")
         for resource_type, name in xml_ref.findall(text):
             if resource_type == "id":
@@ -225,13 +232,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checksums", action="store_true", help="Also verify the optional source-delivery manifest")
     args = parser.parse_args()
-    parse_xml_files()
-    check_translation_parity()
+    for module in (APP, ROOT / "wear"):
+        parse_xml_files(module)
+        check_translation_parity(module / "src/main/res")
+        check_resource_references(module)
     privacy = ROOT / "PRIVACY.md"
     bundled_privacy = APP / "src/main/assets/privacy.txt"
     if not privacy.is_file() or not bundled_privacy.is_file() or privacy.read_bytes() != bundled_privacy.read_bytes():
         error("PRIVACY.md and the bundled English privacy policy must match")
-    check_resource_references()
     check_project_invariants()
     if args.checksums:
         check_source_checksums()

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CP Companion</string>
+    <string name="tracking_channel">Live journey tracking</string>
+    <string name="alert_channel">Journey alerts</string>
+    <string name="open_trip">Open trip</string>
+    <string name="train_number">Train %1$s</string>
+    <string name="carriage">Carriage</string>
+    <string name="seat">Seat</string>
+    <string name="carriage_value">Carriage %1$s</string>
+    <string name="seat_value">Seat %1$s</string>
+    <string name="not_provided">Not provided</string>
+    <string name="platform_value">Platform %1$s</string>
+    <string name="delay_minutes">Delay: %1$d min</string>
+    <string name="next_stop_value">Next: %1$s</string>
+    <string name="approaching_origin">Train approaching</string>
+    <string name="boarding_soon">Boarding soon</string>
+    <string name="on_board">On board</string>
+    <string name="board_now">Board now</string>
+    <string name="approaching_destination">Approaching destination</string>
+    <string name="arrived">Arrived</string>
+    <string name="cancelled">Journey cancelled</string>
+    <string name="stopped">Tracking ended</string>
+    <string name="stale_data">Showing last known data</string>
+    <string name="updated_ago">Updated %1$d min ago</string>
+    <string name="expected">Expected</string>
+    <string name="scheduled">Scheduled</string>
+    <string name="departure">Departure</string>
+    <string name="arrival">Arrival</string>
+    <string name="calling_points">Calling points</string>
+    <string name="board_here">Board here</string>
+    <string name="leave_here">Leave here</string>
+    <string name="passed_stop">Passed</string>
+    <string name="suppressed_stop">Stop suppressed</string>
+    <string name="no_journeys">No journeys yet</string>
+    <string name="phone_tracking_hint">Start tracking a journey in CP Companion on your paired Android phone.</string>
+    <string name="trip_unavailable">This journey is no longer available.</string>
+    <string name="enable_notifications">Enable notifications</string>
+    <string name="notifications_disabled">Journey notifications are disabled on this watch.</string>
+    <string name="promotion_disabled">Live Update promotion is disabled. Tracking is available as a standard notification.</string>
+    <string name="live_update_settings">Live Update settings</string>
+    <string name="sync_phone">Sync with phone</string>
+    <string name="show_notification">Show live notification</string>
+    <string name="back">Back</string>
+    <string name="loading">Loading journeys…</string>
+    <string name="notices">Third-party software notices</string>
+</resources>

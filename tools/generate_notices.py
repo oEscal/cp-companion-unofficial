@@ -159,7 +159,7 @@ def unreviewed_module_metadata(coordinate: str, approved_license_keys: set[str])
     return licenses, pom_url
 
 
-def generate() -> str:
+def generate(dependencies: Path | None = None) -> str:
     metadata = json.loads((ROOT / 'docs/third-party/dependencies.json').read_text())
     reviewed = {module_key(entry['coordinate']): entry for entry in metadata}
     approved_license_keys = {
@@ -168,8 +168,10 @@ def generate() -> str:
         for item in entry['licenses']
     }
     artifacts = defaultdict(list)
-    for line in (ROOT / 'app/build/reports/release-dependencies.tsv').read_text().splitlines():
+    for line in (dependencies or ROOT / 'app/build/reports/release-dependencies.tsv').read_text().splitlines():
         coordinate, filename = line.split('\t', 1)
+        if coordinate.startswith('cp-companion:'):
+            continue  # This project's shared library is covered by the project license.
         artifacts[coordinate].append(Path(filename))
     sections = ['CP Companion — third-party software notices\n\nCopyright and license rights remain with the upstream authors.\nThis inventory covers the resolved release runtime, including transitive libraries.\nDependency metadata and embedded notices follow.']
     embedded = defaultdict(set)
@@ -203,8 +205,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('--dependencies', type=Path, help='Resolved runtime report for the phone or watch module')
     args = parser.parse_args()
-    result = generate()
+    result = generate(args.dependencies)
     if args.check:
         if not args.output.exists() or args.output.read_text() != result:
             raise SystemExit('Generated third-party notices are stale. Rebuild the app to regenerate them.')

@@ -222,6 +222,7 @@ class TrainTrackingService : Service() {
                         }
                     }
                     container.stores.saveTracking(snapshot)
+                    container.wearSync.update(snapshot, trip)
                     TrackingSessionRegistry.heartbeat(ticketId)
                     if (!updateNotification(snapshot)) {
                         blockForNotificationPermission()
@@ -263,6 +264,7 @@ class TrainTrackingService : Service() {
                         retryAtEpochMillis = classified.retryAtEpochMillis,
                     )
                     container.stores.saveTracking(unavailable)
+                    container.wearSync.update(unavailable)
                     TrackingSessionRegistry.heartbeat(ticketId)
                     if (!updateNotification(unavailable)) {
                         blockForNotificationPermission()
@@ -546,6 +548,7 @@ class TrainTrackingService : Service() {
 
     @Synchronized
     private fun endSession(ticketId: String, removeNotification: Boolean) {
+        container.wearSync.end(ticketId)
         trackingJobs.remove(ticketId)?.cancel()
         promotionRetryJobs.remove(ticketId)?.cancel()
         promotionRetryKeys.remove(ticketId)

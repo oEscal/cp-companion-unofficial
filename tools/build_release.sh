@@ -36,4 +36,8 @@ APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 python3 "$ROOT/tools/verify_signer.py" "$ROOT/dist/SIGNING_CERTIFICATE.txt"
 
 cp "$APK" "$ROOT/dist/cp-companion.apk"
-echo 'Signed APK verified against the expected certificate; output is in dist/.'
+WEAR_APK="$ROOT/wear/build/outputs/apk/release/wear-release.apk"
+"$APKSIGNER" verify --verbose --print-certs "$WEAR_APK" > "$ROOT/dist/WEAR_SIGNING_CERTIFICATE.txt"
+python3 "$ROOT/tools/verify_signer.py" "$ROOT/dist/WEAR_SIGNING_CERTIFICATE.txt"
+cp "$WEAR_APK" "$ROOT/dist/cp-companion-wear.apk"
+echo 'Phone and watch APKs verified against the same expected certificate; output is in dist/.'

@@ -41,7 +41,7 @@ def main() -> int:
     if not (ROOT/'docs/RELEASE_NOTES.md').is_file(): raise SystemExit('Missing release notes.')
     if args.package:
         output = ROOT/'dist'
-        for name in ('cp-companion.apk','SIGNING_CERTIFICATE.txt'):
+        for name in ('cp-companion.apk','SIGNING_CERTIFICATE.txt','cp-companion-wear.apk','WEAR_SIGNING_CERTIFICATE.txt'):
             if not (output/name).is_file(): raise SystemExit('Run tools/build_release.sh first.')
         subprocess.run(['git','archive','--format=tar.gz',f'--prefix=cp-companion-{tag}/',f'--output={output}/cp-companion-{tag}-source.tar.gz','HEAD'],cwd=ROOT,check=True)
         paths = sorted(path for path in output.iterdir() if path.is_file() and path.name != 'SHA256SUMS')

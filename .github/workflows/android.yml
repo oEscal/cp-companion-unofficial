@@ -55,6 +55,16 @@ jobs:
             app/build/outputs/apk/**/*.apk
             app/build/reports/
             app/build/test-results/
+            wear-shared/build/reports/
+            wear-shared/build/test-results/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: wear-os-build-and-reports
+          path: |
+            wear/build/outputs/apk/**/*.apk
+            wear/build/reports/
+            wear/build/test-results/
 
   device-tests:
     runs-on: ubuntu-latest
@@ -92,3 +102,41 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+
+  wear-device-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [wearos_small_round, wearos_large_round]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref || github.ref }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: '37.0'
+          target: android-wear-signed
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          script: ./gradlew --no-daemon :wear:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: wear-device-tests-${{ matrix.profile }}
+          path: |
+            wear/build/reports/androidTests/
+            wear/build/outputs/androidTest-results/

@@ -69,7 +69,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Build and verify signed APK
+      - name: Build and verify signed phone and watch APKs
         env:
           CP_RELEASE_KEYSTORE_BASE64: ${{ secrets.CP_RELEASE_KEYSTORE_BASE64 }}
           CP_RELEASE_STORE_PASSWORD: ${{ secrets.CP_RELEASE_STORE_PASSWORD }}
@@ -82,7 +82,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
         run: python3 tools/prepare_release.py --package --check-ref "refs/tags/$RELEASE_TAG"
-      - name: Create GitHub release with APK and source
+      - name: Create GitHub release with phone APK, watch APK, and source
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.resolve.outputs.tag }}

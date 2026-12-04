@@ -233,19 +233,6 @@ data class Ticket(
 )
 
 @Serializable
-enum class PassengerPhase {
-    PRE_TRIP,
-    APPROACHING_ORIGIN,
-    BOARDING_SOON,
-    ON_BOARD,
-    APPROACHING_DESTINATION,
-    ARRIVED,
-    CANCELLED,
-    DATA_UNAVAILABLE,
-    STOPPED,
-}
-
-@Serializable
 data class TrackingSnapshot(
     val ticketId: String,
     val trainNumber: String,

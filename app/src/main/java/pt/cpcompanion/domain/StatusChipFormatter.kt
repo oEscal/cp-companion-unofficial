@@ -2,6 +2,7 @@ package pt.cpcompanion.domain
 
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.TrackingSnapshot
+import pt.cpcompanion.wear.shared.BoardingDisplay
 
 /** Builds the compact value used by an Android 16 Live Update status chip. */
 object StatusChipFormatter {
@@ -12,48 +13,20 @@ object StatusChipFormatter {
             val remaining = (expected - nowEpochMillis).coerceAtLeast(0L)
             (remaining + 59_999L) / 60_000L
         }
+        if (BoardingDisplay.showsSeat(snapshot.phase, snapshot.expectedOriginEpochMillis, nowEpochMillis)) {
+            return compact(
+                snapshot.carriage?.takeIf(String::isNotBlank)?.let { "C$it" },
+                snapshot.seat?.takeIf(String::isNotBlank),
+            ) ?: minutes?.let { "${it}m" }?.takeIf { it.length <= MAX_CRITICAL_TEXT }
+        }
         return when (snapshot.phase) {
             PassengerPhase.PRE_TRIP,
             PassengerPhase.APPROACHING_ORIGIN -> compact(
                 snapshot.platform?.takeIf(String::isNotBlank)?.let { "P$it" },
                 minutes?.let { "${it}m" },
             )
-            PassengerPhase.BOARDING_SOON -> compact(
-                snapshot.carriage?.takeIf(String::isNotBlank)?.let { "C$it" },
-                snapshot.seat?.takeIf(String::isNotBlank),
-            ) ?: minutes?.let { "${it}m" }?.takeIf { it.length <= MAX_CRITICAL_TEXT }
-            PassengerPhase.ON_BOARD -> {
-                val effectiveDeparture = snapshot.expectedOriginEpochMillis
-
-                /*
-                * Keep carriage and seat visible from three minutes before the effective
-                * departure until three minutes after it.
-                *
-                * expectedOriginEpochMillis represents ETD, or a calculated departure
-                * based on stop/train delay when ETD is unavailable.
-                */
-                val keepSeatVisible = effectiveDeparture != null &&
-                    nowEpochMillis in
-                        (effectiveDeparture - 3 * 60_000L)..(
-                            effectiveDeparture + 3 * 60_000L
-                        )
-
-                if (keepSeatVisible) {
-                    compact(
-                        snapshot.carriage
-                            ?.takeIf(String::isNotBlank)
-                            ?.let { "C$it" },
-                        snapshot.seat
-                            ?.takeIf(String::isNotBlank),
-                    ) ?: minutes
-                        ?.let { "${it}m" }
-                        ?.takeIf { it.length <= MAX_CRITICAL_TEXT }
-                } else {
-                    minutes
-                        ?.let { "${it}m" }
-                        ?.takeIf { it.length <= MAX_CRITICAL_TEXT }
-                }
-            }
+            PassengerPhase.BOARDING_SOON,
+            PassengerPhase.ON_BOARD,
             PassengerPhase.APPROACHING_DESTINATION -> minutes?.let { "${it}m" }
                 ?.takeIf { it.length <= MAX_CRITICAL_TEXT }
             PassengerPhase.CANCELLED -> "CANCEL"

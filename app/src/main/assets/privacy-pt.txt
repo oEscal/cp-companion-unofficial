@@ -1,5 +1,5 @@
 Política de privacidade do CP Companion
-Atualizada em 1 de dezembro de 2026
+Atualizada em 4 de dezembro de 2026
 
 O CP Companion é uma aplicação Android não oficial. Esta versão não tem servidor do programador, publicidade, ferramentas de análise de utilização ou envio automático de relatórios de falhas.
 
@@ -18,6 +18,12 @@ As alterações às viagens PDF por confirmar e o progresso da revisão são cif
 Ligações à rede
 
 A aplicação descarrega as definições públicas dos serviços da CP em www.cp.pt/fe-config.json. Estas definições indicam os endereços das API e os valores necessários nos pedidos. Depois, a aplicação liga-se por HTTPS a api-gateway.cp.pt para consultar estações, painéis, informações e horários de comboios. Os pedidos podem incluir códigos de estação, números de comboio, datas e filtros de horário. A CP e os seus fornecedores de infraestrutura recebem o endereço IP e os metadados normais dos pedidos; o tratamento desses dados segue as políticas desses serviços. A aplicação não lhes envia textos de SMS, referências de bilhetes, lugares, nomes de passageiros ou conteúdos de notificações. Abrir uma ligação de apoio ou do projeto contacta esse sítio no navegador.
+
+Aplicação para Wear OS
+
+Quando a aplicação Wear OS está instalada, o telemóvel sincroniza as viagens acompanhadas, paragens, horários, atrasos, linha, carruagem e lugar através da Wearable Data Layer dos Google Play services. Esta sincronização não inclui o conteúdo de SMS ou PDF, referências de bilhetes, nomes de passageiros ou dados de pagamento. Os Google Play services podem encaminhar os dados por Bluetooth ou por servidores da Google quando o Bluetooth está indisponível. A Google documenta a cifragem ponto a ponto das transferências pela nuvem (https://developer.android.com/training/wearables/data/overview). Este transporte é separado dos pedidos diretos à CP descritos acima.
+
+O telemóvel guarda o estado de sincronização cifrado e o relógio guarda uma cache local cifrada com uma chave no Android Keystore. Os Google Play services também gerem os dados sincronizados. O relógio pode apresentar os últimos dados conhecidos sem ligação e identifica dados desatualizados. Eliminar um bilhete envia uma atualização de remoção; o relógio elimina a viagem em cache quando recebe essa atualização. Limpar os dados ou desinstalar a aplicação apenas no telemóvel não apaga a cache de um relógio sem ligação. Limpe os dados do CP Companion ou desinstale a aplicação em cada dispositivo para remover a respetiva cache local. Dispensar uma notificação no relógio oculta-a durante essa sessão, sem parar o acompanhamento no telemóvel.
 
 Notificações e controlo dos dados
 

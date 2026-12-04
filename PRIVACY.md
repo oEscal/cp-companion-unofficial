@@ -1,5 +1,5 @@
 CP Companion privacy policy
-Last updated: 1 December 2026
+Last updated: 4 December 2026
 
 CP Companion is an unofficial Android journey companion. It has no developer-operated backend, advertising SDK, analytics SDK, or automatic crash-report upload in this version.
 
@@ -18,6 +18,12 @@ Unconfirmed PDF journey edits and review progress are encrypted in Android saved
 Information sent over the network
 
 The app downloads CP’s public service settings from www.cp.pt/fe-config.json. These settings provide the API addresses and request values needed to retrieve data. The app then connects over HTTPS to api-gateway.cp.pt for station catalogues, station boards, station information, and train timetables. Requests can include station codes, train numbers, service dates, and board time filters. CP and its infrastructure providers necessarily receive the connection IP address and normal request metadata. Their processing is governed by their own policies. The app does not send SMS bodies, ticket references, seats, passenger names, or notification contents to these services. Opening a project/support link contacts the selected website in your browser.
+
+Wear OS companion
+
+When the Wear OS companion is installed, the phone synchronizes tracked journeys, calling points, times, delays, platform, carriage, and seat through Google Play services' Wearable Data Layer. SMS/PDF contents, ticket references, passenger names, and payment details are not part of this synchronization. Google Play services can route this data over Bluetooth or through Google-owned servers when Bluetooth is unavailable; Google documents cloud transfers as end-to-end encrypted (https://developer.android.com/training/wearables/data/overview). This transport is separate from the direct CP requests described above.
+
+The phone keeps encrypted synchronization state and the watch keeps an Android Keystore-encrypted local cache. Google Play services also manages synchronized Data Items. The watch can display last known information while disconnected and identifies stale data. Deleting a ticket sends a deletion update; the watch removes its cached journey when it next receives that update. Clearing or uninstalling the phone app alone does not erase an offline watch's existing cache. Clear CP Companion storage or uninstall the app on each device to remove its local cache. Dismissing a watch notification hides it for the tracking session without stopping phone tracking.
 
 Notifications and controls
 

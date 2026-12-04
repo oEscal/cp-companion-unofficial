@@ -1,0 +1,72 @@
+package pt.cpcompanion.wear
+
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Test
+import pt.cpcompanion.domain.StatusChipFormatter
+import pt.cpcompanion.domain.TripStateResolver
+import pt.cpcompanion.model.PassengerPhase
+import pt.cpcompanion.model.StationRef
+import pt.cpcompanion.model.Ticket
+import pt.cpcompanion.model.TrainStop
+import pt.cpcompanion.model.TrainTrip
+
+class WearJourneyMapperTest {
+    private val date = LocalDate.of(2026, 12, 4)
+    private val ticket = Ticket(id = "00000000-0000-0000-0000-000000000001", trainNumber = "133",
+        serviceDate = date.toString(), originStationCode = "b", destinationStationCode = "c", carriage = "24", seat = "107")
+    private val trip = TrainTrip(trainNumber = "133", serviceDate = date.toString(), serviceName = "Intercidades",
+        fetchedAtEpochMillis = Instant.parse("2026-12-04T10:03:00Z").toEpochMilli(),
+        messages = listOf("Test service information"), stops = listOf(
+            TrainStop(StationRef("a", "Previous"), scheduledDeparture = "09:30"),
+            TrainStop(StationRef("b", "Aveiro"), scheduledArrival = "10:00",
+                scheduledDeparture = "10:05", expectedArrival = "10:02",
+                expectedDeparture = "10:07", platform = "2"),
+            TrainStop(StationRef("c", "Porto"), scheduledArrival = "11:00",
+                expectedArrival = "11:02"),
+        ))
+
+    @Test fun intermediateDwellUsesSameSeatStateAndSeparateArrivalDepartureTimes() {
+        val now = Instant.parse("2026-12-04T10:03:00Z").toEpochMilli()
+        val snapshot = TripStateResolver().resolve(ticket, trip, Instant.ofEpochMilli(now))
+        val watch = snapshot.toWearJourney(trip, null)
+        assertEquals(PassengerPhase.BOARDING_SOON, snapshot.phase)
+        assertEquals("24·107", StatusChipFormatter.format(snapshot, now))
+        assertTrue(watch.showsSeat(now))
+        assertEquals(Instant.parse("2026-12-04T10:02:00Z").toEpochMilli(), watch.expectedEventEpochMillis)
+        assertEquals(Instant.parse("2026-12-04T10:07:00Z").toEpochMilli(), watch.expectedOriginEpochMillis)
+        assertEquals(listOf("Previous", "Aveiro", "Porto"), watch.stops.map { it.name })
+        assertEquals(1, watch.passengerOriginIndex)
+        assertEquals(2, watch.passengerDestinationIndex)
+    }
+
+    @Test fun postDepartureChipAndWatchSwitchAtSameBoundary() {
+        val departure = Instant.parse("2026-12-04T10:07:00Z").toEpochMilli()
+        val snapshot = TripStateResolver().resolve(ticket, trip, Instant.ofEpochMilli(departure + 60_000))
+        assertEquals(PassengerPhase.ON_BOARD, snapshot.phase)
+        val watch = snapshot.toWearJourney(trip, null)
+        assertTrue(watch.showsSeat(departure + 180_000))
+        assertEquals("24·107", StatusChipFormatter.format(snapshot, departure + 180_000))
+        assertFalse(watch.showsSeat(departure + 180_001))
+        assertNotEquals("24·107", StatusChipFormatter.format(snapshot, departure + 180_001))
+    }
+
+    @Test fun failuresKeepCallingPointsAndDoNotMultiplyMessages() {
+        val snapshot = TripStateResolver().resolve(ticket, trip, Instant.parse("2026-12-04T10:03:00Z"))
+        val initial = snapshot.toWearJourney(trip, null)
+        val failed = snapshot.copy(dataStale = true, message = "No network")
+        val once = failed.toWearJourney(null, initial)
+        val twice = failed.toWearJourney(null, once)
+        assertEquals(initial.stops, twice.stops)
+        assertEquals(listOf("Test service information", "No network"), twice.messages)
+        assertTrue(twice.dataStale)
+        assertEquals(initial.lastSuccessfulFetchEpochMillis, twice.lastSuccessfulFetchEpochMillis)
+    }
+
+    @Test fun missingCarriageDoesNotDiscardSeatOrInventAssignment() {
+        val snapshot = TripStateResolver().resolve(ticket.copy(carriage = null), trip, Instant.parse("2026-12-04T10:03:00Z"))
+        assertNull(snapshot.toWearJourney(trip, null).carriage)
+        assertEquals("107", snapshot.toWearJourney(trip, null).seat)
+    }
+}

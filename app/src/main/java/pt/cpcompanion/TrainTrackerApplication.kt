@@ -12,5 +12,6 @@ class TrainTrackerApplication : Application() {
         container.notifications.createChannels()
         SmsInboxSyncScheduler.reconcileAsync(this)
         TicketAutomationReconciler.enqueue(this)
+        container.wearSync.start()
     }
 }

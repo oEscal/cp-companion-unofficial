@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "cp-companion"
-include(":app")
+include(":app", ":wear", ":wear-shared")

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CP Companion</string>
+    <string name="tracking_channel">Acompanhamento da viagem</string>
+    <string name="alert_channel">Alertas de viagem</string>
+    <string name="open_trip">Abrir viagem</string>
+    <string name="train_number">Comboio %1$s</string>
+    <string name="carriage">Carruagem</string>
+    <string name="seat">Lugar</string>
+    <string name="carriage_value">Carruagem %1$s</string>
+    <string name="seat_value">Lugar %1$s</string>
+    <string name="not_provided">Não indicado</string>
+    <string name="platform_value">Linha %1$s</string>
+    <string name="delay_minutes">Atraso: %1$d min</string>
+    <string name="next_stop_value">Próxima: %1$s</string>
+    <string name="approaching_origin">Comboio a aproximar-se</string>
+    <string name="boarding_soon">Embarque em breve</string>
+    <string name="on_board">A bordo</string>
+    <string name="board_now">Embarque agora</string>
+    <string name="approaching_destination">A aproximar-se do destino</string>
+    <string name="arrived">Chegou ao destino</string>
+    <string name="cancelled">Viagem suprimida</string>
+    <string name="stopped">Acompanhamento terminado</string>
+    <string name="stale_data">A mostrar os últimos dados conhecidos</string>
+    <string name="updated_ago">Atualizado há %1$d min</string>
+    <string name="expected">Previsto</string>
+    <string name="scheduled">Programado</string>
+    <string name="departure">Partida</string>
+    <string name="arrival">Chegada</string>
+    <string name="calling_points">Paragens</string>
+    <string name="board_here">Embarque aqui</string>
+    <string name="leave_here">Saída aqui</string>
+    <string name="passed_stop">Passou</string>
+    <string name="suppressed_stop">Paragem suprimida</string>
+    <string name="no_journeys">Ainda não há viagens</string>
+    <string name="phone_tracking_hint">Inicie o acompanhamento de uma viagem no CP Companion do telemóvel Android emparelhado.</string>
+    <string name="trip_unavailable">Esta viagem já não está disponível.</string>
+    <string name="enable_notifications">Ativar notificações</string>
+    <string name="notifications_disabled">As notificações de viagem estão desativadas neste relógio.</string>
+    <string name="promotion_disabled">O destaque das atualizações em tempo real está desativado. O acompanhamento continua disponível numa notificação normal.</string>
+    <string name="live_update_settings">Definições de atualizações em tempo real</string>
+    <string name="sync_phone">Sincronizar com o telemóvel</string>
+    <string name="show_notification">Mostrar notificação da viagem</string>
+    <string name="back">Voltar</string>
+    <string name="loading">A carregar viagens…</string>
+    <string name="notices">Avisos de software de terceiros</string>
+</resources>
