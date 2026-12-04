@@ -8,16 +8,18 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import pt.cpcompanion.wear.shared.WearProtocol
 
 class MainActivity : ComponentActivity() {
@@ -39,10 +41,11 @@ class MainActivity : ComponentActivity() {
             val selected by selectedTicket.collectAsStateWithLifecycle()
             val enabled by notificationsEnabled.collectAsStateWithLifecycle()
             val promoted by promotionEnabled.collectAsStateWithLifecycle()
-            BackHandler(selected != null) { selectedTicket.value = null }
+            val synchronizing by repository.synchronizing.collectAsStateWithLifecycle()
             WearApp(
                 entries = entries, loaded = loaded, selectedTicketId = selected,
                 notificationsEnabled = enabled, promotionEnabled = promoted,
+                synchronizing = synchronizing,
                 onSelect = { selectedTicket.value = it },
                 onEnableNotifications = ::enableNotifications,
                 onPromotionSettings = {
@@ -52,7 +55,14 @@ class MainActivity : ComponentActivity() {
                 onShowNotification = { id -> lifecycleScope.launch { repository.showAgain(id) } },
             )
         }
-        lifecycleScope.launch { repository.synchronize() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    repository.synchronize()
+                    delay(60_000)
+                }
+            }
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !getPreferences(MODE_PRIVATE).getBoolean("permission_requested", false)
         ) {

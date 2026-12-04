@@ -16,6 +16,7 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -36,6 +37,9 @@ class WearRepository(context: Context) {
     private val context = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val syncMutex = Mutex()
+    private val _synchronizing = MutableStateFlow(false)
+    val synchronizing = _synchronizing.asStateFlow()
     private val cache = EncryptedWearCache(this.context)
     private val notifications = WearNotifications(this.context)
     private val _entries = MutableStateFlow<Map<String, WatchEntry>>(emptyMap())
@@ -120,21 +124,32 @@ class WearRepository(context: Context) {
     }
 
     suspend fun synchronize() = withContext(Dispatchers.IO) {
-        ready.await()
-        runCatching {
-            val buffer = Tasks.await(Wearable.getDataClient(context).getDataItems(
-                "wear://*${WearProtocol.JOURNEY_PREFIX}".toUri(), DataClient.FILTER_PREFIX,
-            ), 5, TimeUnit.SECONDS)
-            val items = try { buffer.map { it.freeze() } } finally { buffer.release() }
-            items.forEach { receive(it, allowAlert = false) }
-            val phone = Tasks.await(Wearable.getCapabilityClient(context).getCapability(
-                WearProtocol.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE,
-            ), 5, TimeUnit.SECONDS)
-            phone.nodes.forEach {
-                Tasks.await(Wearable.getMessageClient(context).sendMessage(it.id, WearProtocol.REQUEST_SYNC, byteArrayOf()), 5, TimeUnit.SECONDS)
+        // Foreground refresh, pull-to-refresh and reconnect can arrive together.
+        if (!syncMutex.tryLock()) return@withContext
+        _synchronizing.value = true
+        try {
+            ready.await()
+            runCatching {
+                val buffer = Tasks.await(Wearable.getDataClient(context).getDataItems(
+                    "wear://*${WearProtocol.JOURNEY_PREFIX}".toUri(), DataClient.FILTER_PREFIX,
+                ), 5, TimeUnit.SECONDS)
+                val items = try { buffer.map { it.freeze() } } finally { buffer.release() }
+                items.forEach { receive(it, allowAlert = false) }
+                val phone = Tasks.await(Wearable.getCapabilityClient(context).getCapability(
+                    WearProtocol.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE,
+                ), 5, TimeUnit.SECONDS)
+                phone.nodes.forEach {
+                    Tasks.await(Wearable.getMessageClient(context).sendMessage(it.id, WearProtocol.REQUEST_SYNC, byteArrayOf()), 5, TimeUnit.SECONDS)
+                }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                Log.w("WearSync", "Phone synchronization unavailable")
             }
-        }.onFailure { Log.w("WearSync", "Phone synchronization unavailable") }
-        refresh()
+            refresh()
+        } finally {
+            _synchronizing.value = false
+            syncMutex.unlock()
+        }
     }
 
     private fun persist(entries: Map<String, WatchEntry>) = cache.write(

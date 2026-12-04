@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import android.view.WindowManager
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -14,6 +16,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import pt.cpcompanion.model.PassengerPhase
@@ -25,7 +28,13 @@ import pt.cpcompanion.wear.shared.WearUpdate
 
 @RunWith(AndroidJUnit4::class)
 class WearJourneyDeviceTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @Before fun keepTestScreenAwake() {
+        compose.activityRule.scenario.onActivity {
+            it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            it.setTurnScreenOn(true)
+        }
+    }
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val id = "00000000-0000-0000-0000-000000000001"
     private val now = System.currentTimeMillis()
