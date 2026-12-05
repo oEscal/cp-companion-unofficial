@@ -114,8 +114,9 @@ fun nextWearUpdate(previous: WearUpdate?, ticketId: String, journey: WearJourney
     val terminal = journey.phase in setOf(PassengerPhase.ARRIVED, PassengerPhase.CANCELLED, PassengerPhase.STOPPED)
     val session = previous?.takeIf { it.lifecycle == WearLifecycle.ACTIVE || terminal }?.sessionId ?: newSessionId
     val revision = maxOf(now, (previous?.revision ?: 0L) + 1)
+    // Recovery can load a phase without emitting its event; the next fresh result must still alert.
     val alert = if (allowAlert && !journey.isStale(now) && journey.phase.isWearAlertPhase() &&
-        (previous?.sessionId != session || previous.journey?.phase != journey.phase)
+        (previous?.sessionId != session || previous.journey?.phase != journey.phase || previous.alert?.phase != journey.phase)
     ) WearAlert("$session:$revision:${journey.phase}", journey.phase, now)
     else previous?.alert?.takeIf { previous.sessionId == session }
     return WearUpdate(ticketId = ticketId, sessionId = session, revision = revision,
@@ -133,8 +134,11 @@ data class WatchEntry(
 
 data class WatchChange(val entry: WatchEntry, val alert: WearAlert?)
 
-/** Persist this result before notifying: duplicate state/reconnects never re-alert. */
-fun reduceWatchUpdate(previous: WatchEntry?, update: WearUpdate, now: Long, allowAlert: Boolean): WatchChange? {
+/**
+ * Persist before notifying. A sync is silent for an unknown journey, but must deliver a new,
+ * fresh event for a known journey: polling can beat the live listener to the same revision.
+ */
+fun reduceWatchUpdate(previous: WatchEntry?, update: WearUpdate, now: Long, liveDelivery: Boolean): WatchChange? {
     if (previous != null && update.revision <= previous.update.revision) return null
     val entry = WatchEntry(
         update = update,
@@ -142,7 +146,7 @@ fun reduceWatchUpdate(previous: WatchEntry?, update: WearUpdate, now: Long, allo
         handledAlertId = update.alert?.id ?: previous?.handledAlertId,
     )
     val alert = update.alert?.takeIf {
-        allowAlert && !entry.dismissed && it.id != previous?.handledAlertId &&
+        (liveDelivery || previous != null) && !entry.dismissed && it.id != previous?.handledAlertId &&
             update.lifecycle != WearLifecycle.REMOVED && update.journey?.isStale(now) == false &&
             now - it.createdAtEpochMillis in 0 until WearProtocol.STALE_AFTER_MILLIS
     }

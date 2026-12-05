@@ -81,6 +81,89 @@ class WearJourneyTest {
         assertNull(reduceWatchUpdate(null, stale, now, true)!!.alert)
     }
 
+    @Test fun syncWinningTheRaceWithListenerDeliversFreshEventExactlyOnce() {
+        val previous = reduceWatchUpdate(null, update(phase = PassengerPhase.APPROACHING_ORIGIN), now, false)!!.entry
+        val boarding = update(now + 1)
+        val polled = reduceWatchUpdate(previous, boarding, now + 1, false)!!
+        assertEquals(boarding.alert, polled.alert)
+        assertNull(reduceWatchUpdate(polled.entry, boarding, now + 2, true))
+        assertNull(reduceWatchUpdate(polled.entry, boarding.copy(revision = now + 3), now + 3, true)!!.alert)
+    }
+
+    @Test fun listenerWinningTheRaceWithSyncDoesNotReplayEvent() {
+        val previous = reduceWatchUpdate(null, update(phase = PassengerPhase.APPROACHING_ORIGIN), now, false)!!.entry
+        val boarding = update(now + 1)
+        val live = reduceWatchUpdate(previous, boarding, now + 1, true)!!
+        assertNotNull(live.alert)
+        assertNull(reduceWatchUpdate(live.entry, boarding, now + 2, false))
+    }
+
+    @Test fun knownJourneySyncOnlyAlertsFreshEventsAndRespectsDismissal() {
+        val previous = reduceWatchUpdate(null, update(phase = PassengerPhase.APPROACHING_ORIGIN), now, false)!!.entry
+        val boarding = update(now + 1)
+        assertNull(reduceWatchUpdate(previous, boarding, now + 120_000, false)!!.alert)
+        assertNull(reduceWatchUpdate(previous.copy(dismissedSessionId = "session-1"), boarding, now + 1, false)!!.alert)
+        val arrived = update(now + 1, phase = PassengerPhase.ARRIVED).copy(lifecycle = WearLifecycle.ENDED)
+        assertEquals(PassengerPhase.ARRIVED, reduceWatchUpdate(previous, arrived, now + 1, false)!!.alert!!.phase)
+    }
+
+    @Test fun phoneRecoveryDoesNotConsumeFirstFreshBoardingEvent() {
+        val journey = update().journey!!
+        val recovered = nextWearUpdate(null, id, journey, false, now, "session-1")
+        assertNull(recovered.alert)
+        val firstLive = nextWearUpdate(recovered, id, journey, true, now + 1, "unused")
+        assertEquals(PassengerPhase.BOARDING_SOON, firstLive.alert!!.phase)
+        val restored = nextWearUpdate(firstLive, id, journey, false, now + 2, "unused")
+        assertEquals(firstLive.alert, nextWearUpdate(restored, id, journey, true, now + 3, "unused").alert)
+    }
+
+    @Test fun boardingAndArrivalEventsSurvivePhoneRecoveryAndWatchPolling() {
+        var sent = nextWearUpdate(null, id, update().journey!!.copy(phase = PassengerPhase.APPROACHING_ORIGIN),
+            false, now, "session-1")
+        var received = reduceWatchUpdate(null, sent, now, false)!!.entry
+        for ((index, phase) in listOf(PassengerPhase.BOARDING_SOON, PassengerPhase.ON_BOARD,
+            PassengerPhase.APPROACHING_DESTINATION, PassengerPhase.ARRIVED).withIndex()
+        ) {
+            val timestamp = now + index + 1
+            // A phone restart recovers the latest snapshot before the fresh result arrives.
+            sent = nextWearUpdate(sent, id, sent.journey!!.copy(phase = phase), false, timestamp, "unused")
+            sent = nextWearUpdate(sent, id, requireNotNull(sent.journey), true, timestamp, "unused")
+            val change = reduceWatchUpdate(received, sent, timestamp, false)!!
+            assertEquals(phase, change.alert!!.phase)
+            received = change.entry
+            assertNull(reduceWatchUpdate(received, sent, timestamp, true))
+        }
+    }
+
+    @Test fun completeJourneyAlertsOnlyAtMilestonesAndCancellationHasItsOwnAlert() {
+        val phases = listOf(PassengerPhase.PRE_TRIP, PassengerPhase.APPROACHING_ORIGIN,
+            PassengerPhase.APPROACHING_ORIGIN, PassengerPhase.BOARDING_SOON, PassengerPhase.BOARDING_SOON,
+            PassengerPhase.ON_BOARD, PassengerPhase.ON_BOARD, PassengerPhase.APPROACHING_DESTINATION,
+            PassengerPhase.APPROACHING_DESTINATION, PassengerPhase.ARRIVED, PassengerPhase.ARRIVED)
+        var sent: WearUpdate? = null
+        var received: WatchEntry? = null
+        val alerts = mutableListOf<PassengerPhase>()
+        for ((index, phase) in phases.withIndex()) {
+            val timestamp = now + index * 1_000
+            sent = nextWearUpdate(sent, id, update().journey!!.copy(phase = phase,
+                lastSuccessfulFetchEpochMillis = timestamp), true, timestamp, "session-1")
+            // Exercise the serialized Data Layer payload and alternating sync/listener delivery.
+            val decoded = WearProtocol.decode(WearProtocol.encode(sent), id)!!
+            val change = reduceWatchUpdate(received, decoded, timestamp, liveDelivery = index % 2 == 0)!!
+            change.alert?.let { alerts += it.phase }
+            received = WearProtocol.json.decodeFromString<WatchEntry>(
+                WearProtocol.json.encodeToString(WatchEntry.serializer(), change.entry))
+        }
+        assertEquals(listOf(PassengerPhase.BOARDING_SOON, PassengerPhase.ON_BOARD,
+            PassengerPhase.APPROACHING_DESTINATION, PassengerPhase.ARRIVED), alerts)
+
+        val cancelled = nextWearUpdate(null, id, update().journey!!.copy(phase = PassengerPhase.CANCELLED),
+            true, now, "cancelled-session")
+        val first = reduceWatchUpdate(null, cancelled, now, liveDelivery = true)!!
+        assertEquals(PassengerPhase.CANCELLED, first.alert!!.phase)
+        assertNull(reduceWatchUpdate(first.entry, cancelled.copy(revision = now + 1), now + 1, liveDelivery = true)!!.alert)
+    }
+
     @Test fun dismissalSurvivesUpdatesAndOnlyNewSessionRestoresNotification() {
         val dismissed = WatchEntry(update(), dismissedSessionId = "session-1")
         val heartbeat = reduceWatchUpdate(dismissed, update(now + 1), now + 1, true)!!

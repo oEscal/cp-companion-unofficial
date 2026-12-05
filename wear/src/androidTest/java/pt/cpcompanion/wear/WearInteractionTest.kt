@@ -18,10 +18,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -37,6 +39,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.time.Instant
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.wear.shared.WearJourney
 import pt.cpcompanion.wear.shared.WearStop
@@ -137,8 +140,10 @@ class WearInteractionTest {
         }
         compose.onNodeWithTag("boarding-carriage").assertTextEquals("24").assertIsDisplayed()
         compose.onNodeWithTag("boarding-seat").assertTextEquals("107A").assertIsDisplayed()
-        screenshot("boarding")
+        compose.onNodeWithTag("arrival-countdown").assertIsDisplayed()
         val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.train_countdown)).assertIsDisplayed()
+        screenshot("boarding")
         val width = context.resources.displayMetrics.widthPixels
         val middle = context.resources.displayMetrics.heightPixels / 2
         // Go through the OS gesture recognizer, not Compose's synthetic touch injection.
@@ -147,6 +152,81 @@ class WearInteractionTest {
         compose.waitUntil(5_000) { selected == null }
         compose.mainClock.advanceTimeBy(300)
         screenshot("journeys")
+    }
+
+    @Test fun postBoardingTripKeepsSeatsAndDestinationCountdownAtTop() {
+        val id = "00000000-0000-0000-0000-000000000001"
+        val trip = sampleJourney().copy(expectedOriginEpochMillis = System.currentTimeMillis() - 1_200_000)
+        val entry = WatchEntry(WearUpdate(ticketId = id, sessionId = "ui-fixture",
+            revision = 1, lifecycle = WearLifecycle.ACTIVE, journey = trip))
+        compose.setContent {
+            WearApp(entries = mapOf(id to entry), loaded = true, selectedTicketId = id,
+                notificationsEnabled = true, promotionEnabled = true, synchronizing = false,
+                onSelect = {}, onEnableNotifications = {}, onPromotionSettings = {},
+                onSync = {}, onShowNotification = {})
+        }
+        compose.onNodeWithTag("boarding-carriage").assertTextEquals("24").assertIsDisplayed()
+        compose.onNodeWithTag("boarding-seat").assertTextEquals("107A").assertIsDisplayed()
+        compose.onNodeWithTag("arrival-countdown").assertIsDisplayed()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.destination_countdown)).assertIsDisplayed()
+        screenshot("onboard")
+    }
+
+    @Test fun countdownUsesArrivalDuringDwellAndSwitchesToDestination() {
+        val now = 1_000_000L
+        var trip by mutableStateOf(sampleJourney().copy(phase = PassengerPhase.BOARDING_SOON,
+            expectedEventEpochMillis = now + 90_000, expectedOriginEpochMillis = now + 390_000,
+            expectedDestinationEpochMillis = now + 1_200_000, lastSuccessfulFetchEpochMillis = now))
+        compose.setContent { MaterialTheme { TripHeader(trip, now) } }
+        compose.onNodeWithTag("arrival-countdown").assertTextEquals("1:30")
+        compose.runOnIdle { trip = trip.copy(phase = PassengerPhase.ON_BOARD) }
+        compose.onNodeWithTag("arrival-countdown").assertTextEquals("20:00")
+    }
+
+    @Test fun staleHeaderDoesNotPresentAFrozenCountdownAsLive() {
+        val now = Instant.parse("2026-12-04T10:00:00Z").toEpochMilli()
+        val trip = sampleJourney().copy(phase = PassengerPhase.BOARDING_SOON,
+            expectedEventEpochMillis = now + 120_000,
+            lastSuccessfulFetchEpochMillis = now - 120_000)
+        compose.setContent { MaterialTheme { TripHeader(trip, now) } }
+        compose.onNodeWithTag("arrival-countdown").assertTextEquals("10:02")
+    }
+
+    @Test fun tappingTheSameTripAgainRestoresTheHeaderAfterScrolling() {
+        val id = "00000000-0000-0000-0000-000000000001"
+        var request by mutableStateOf(0L)
+        val entry = WatchEntry(WearUpdate(ticketId = id, sessionId = "ui-fixture",
+            revision = 1, lifecycle = WearLifecycle.ACTIVE, journey = sampleJourney()))
+        compose.setContent {
+            WearApp(entries = mapOf(id to entry), loaded = true, selectedTicketId = id,
+                notificationsEnabled = true, promotionEnabled = true, synchronizing = false,
+                onSelect = {}, onEnableNotifications = {}, onPromotionSettings = {},
+                onSync = {}, onShowNotification = {}, tripOpenRequest = request)
+        }
+        compose.onNodeWithTag("arrival-countdown").assertIsDisplayed()
+        compose.onNodeWithTag("refresh-container").performTouchInput {
+            swipe(Offset(center.x, height * .8f), Offset(center.x, height * .2f), 600)
+        }
+        compose.onNodeWithTag("arrival-countdown").assertIsNotDisplayed()
+        compose.runOnIdle { request += 1 }
+        compose.onNodeWithTag("arrival-countdown").assertIsDisplayed()
+    }
+
+    @Test fun platformsAreOnlyShownForPassengerEndpoints() {
+        val trip = sampleJourney().copy(stops = listOf(
+            WearStop("1", "Aveiro", platform = "A"),
+            WearStop("2", "Espinho", platform = "B"),
+            WearStop("3", "Gaia", platform = "C"),
+            WearStop("4", "Porto Campanhã", platform = "D")))
+        var index by mutableStateOf(0)
+        compose.setContent { MaterialTheme { StationRow(trip, index) } }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.platform_value, "A")).assertIsDisplayed()
+        compose.runOnIdle { index = 1 }
+        compose.onNodeWithText(context.getString(R.string.platform_value, "B")).assertDoesNotExist()
+        compose.runOnIdle { index = 3 }
+        compose.onNodeWithText(context.getString(R.string.platform_value, "D")).assertIsDisplayed()
     }
 
     @Test fun connectedTimelineShowsPassedNextAndSkippedStops() {
@@ -170,6 +250,9 @@ class WearInteractionTest {
         carriage = "24", seat = "107A", platform = "2", delayMinutes = 5,
         currentStopIndex = 0, passengerOriginIndex = 0, passengerDestinationIndex = 3,
         progress = 450, lastSuccessfulFetchEpochMillis = System.currentTimeMillis(),
+        expectedEventEpochMillis = System.currentTimeMillis() + 180_000,
+        expectedOriginEpochMillis = System.currentTimeMillis() + 300_000,
+        expectedDestinationEpochMillis = System.currentTimeMillis() + 3_900_000,
         stops = listOf(WearStop("1", "Aveiro", scheduledDeparture = "10:00"),
             WearStop("2", "Espinho", scheduledArrival = "10:25", expectedArrival = "10:30"),
             WearStop("3", "Gaia", suppressed = true), WearStop("4", "Porto Campanhã")),

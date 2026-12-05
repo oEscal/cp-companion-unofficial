@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.wear.shared.WatchEntry
 import pt.cpcompanion.wear.shared.WearJourney
+import pt.cpcompanion.wear.shared.WearAlert
 import pt.cpcompanion.wear.shared.WearLifecycle
 import pt.cpcompanion.wear.shared.WearProtocol
 import pt.cpcompanion.wear.shared.WearUpdate
@@ -61,10 +62,30 @@ class WearJourneyDeviceTest {
         assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
         assertTrue(notification.extras.getString(Notification.EXTRA_TITLE)!!.contains("107A"))
+        assertEquals("C24·107A", notification.shortCriticalText)
         assertEquals(context.packageName, notification.contentIntent.creatorPackage)
         assertEquals(1, notification.actions.size)
         assertNotNull(notification.deleteIntent)
         assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+    }
+
+    @Test fun journeyEventsUseVibratingChannelAndCanAlertForEveryNewEvent() {
+        val factory = WearNotifications(context).apply { createChannels() }
+        val channel = context.getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(WearNotifications.ALERT_CHANNEL)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertTrue(channel.shouldVibrate())
+        assertTrue(channel.vibrationPattern.any { it > 0 })
+        for (phase in listOf(PassengerPhase.BOARDING_SOON, PassengerPhase.ON_BOARD,
+            PassengerPhase.APPROACHING_DESTINATION, PassengerPhase.ARRIVED, PassengerPhase.CANCELLED)
+        ) {
+            val alert = WearAlert("event:$phase", phase, now)
+            val notification = factory.buildAlert(entry(), alert)
+            assertEquals(WearNotifications.ALERT_CHANNEL, notification.channelId)
+            assertEquals(0, notification.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+            assertTrue(notification.flags and Notification.FLAG_LOCAL_ONLY != 0)
+            assertEquals(now, notification.`when`)
+        }
     }
 
     @Test fun staleNotificationDoesNotRequestPromotionOrRunCountdown() {

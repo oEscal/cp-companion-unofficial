@@ -18,7 +18,7 @@ class WearJourneyListenerService : WearableListenerService() {
         val items = events.filter { it.type == DataEvent.TYPE_CHANGED }.map { it.dataItem.freeze() }
         runBlocking(Dispatchers.IO) {
             items.forEach {
-                try { repository.receive(it, allowAlert = true) }
+                try { repository.receive(it, liveDelivery = true) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { Log.w("WearSync", "Could not persist incoming journey") }
             }

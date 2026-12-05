@@ -3,6 +3,7 @@
     <string name="app_name">CP Companion</string>
     <string name="tracking_channel">Acompanhamento da viagem</string>
     <string name="alert_channel">Alertas de viagem</string>
+    <string name="alert_vibration_disabled">Vibração de viagem desativada</string>
     <string name="open_trip">Abrir viagem</string>
     <string name="train_number">Comboio %1$s</string>
     <string name="carriage">Carruagem</string>
@@ -15,6 +16,9 @@
     <string name="next_stop_value">Próxima: %1$s</string>
     <string name="approaching_origin">Comboio a aproximar-se</string>
     <string name="boarding_soon">Embarque em breve</string>
+    <string name="train_countdown">Comboio em</string>
+    <string name="destination_countdown">Chegada em</string>
+    <string name="due_now">Agora</string>
     <string name="on_board">A bordo</string>
     <string name="board_now">Embarque agora</string>
     <string name="approaching_destination">A aproximar-se do destino</string>

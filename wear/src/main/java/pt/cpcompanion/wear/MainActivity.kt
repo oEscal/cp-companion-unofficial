@@ -24,8 +24,10 @@ import pt.cpcompanion.wear.shared.WearProtocol
 
 class MainActivity : ComponentActivity() {
     private val selectedTicket = MutableStateFlow<String?>(null)
+    private val tripOpenRequest = MutableStateFlow(0L)
     private val notificationsEnabled = MutableStateFlow(false)
     private val promotionEnabled = MutableStateFlow(true)
+    private val alertVibrationEnabled = MutableStateFlow(true)
     private val repository get() = (application as WearApplication).repository
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationsEnabled.value = granted
@@ -39,13 +41,16 @@ class MainActivity : ComponentActivity() {
             val entries by repository.entries.collectAsStateWithLifecycle()
             val loaded by repository.loaded.collectAsStateWithLifecycle()
             val selected by selectedTicket.collectAsStateWithLifecycle()
+            val openRequest by tripOpenRequest.collectAsStateWithLifecycle()
             val enabled by notificationsEnabled.collectAsStateWithLifecycle()
             val promoted by promotionEnabled.collectAsStateWithLifecycle()
+            val vibrating by alertVibrationEnabled.collectAsStateWithLifecycle()
             val synchronizing by repository.synchronizing.collectAsStateWithLifecycle()
             WearApp(
                 entries = entries, loaded = loaded, selectedTicketId = selected,
                 notificationsEnabled = enabled, promotionEnabled = promoted,
                 synchronizing = synchronizing,
+                tripOpenRequest = openRequest,
                 onSelect = { selectedTicket.value = it },
                 onEnableNotifications = ::enableNotifications,
                 onPromotionSettings = {
@@ -53,6 +58,12 @@ class MainActivity : ComponentActivity() {
                 },
                 onSync = { lifecycleScope.launch { repository.synchronize() } },
                 onShowNotification = { id -> lifecycleScope.launch { repository.showAgain(id) } },
+                alertVibrationEnabled = vibrating,
+                onAlertSettings = {
+                    openSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, WearNotifications.ALERT_CHANNEL))
+                },
             )
         }
         lifecycleScope.launch {
@@ -75,6 +86,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val manager = getSystemService(NotificationManager::class.java)
         notificationsEnabled.value = WearNotifications(this).canPostTracking()
+        alertVibrationEnabled.value = WearNotifications(this).alertsCanVibrate()
         promotionEnabled.value = manager.canPostPromotedNotifications()
         lifecycleScope.launch { repository.refresh() }
     }
@@ -82,7 +94,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        ticketFromIntent(intent)?.let { selectedTicket.value = it }
+        ticketFromIntent(intent)?.let {
+            selectedTicket.value = it
+            tripOpenRequest.value += 1
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

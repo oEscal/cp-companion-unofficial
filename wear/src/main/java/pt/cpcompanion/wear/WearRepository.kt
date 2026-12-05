@@ -63,7 +63,7 @@ class WearRepository(context: Context) {
         }
     }
 
-    suspend fun receive(item: DataItem, allowAlert: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun receive(item: DataItem, liveDelivery: Boolean) = withContext(Dispatchers.IO) {
         val id = WearProtocol.ticketId(item.uri.path) ?: return@withContext
         val bytes = runCatching {
             val map = DataMapItem.fromDataItem(item).dataMap
@@ -74,13 +74,13 @@ class WearRepository(context: Context) {
             }
         }.getOrNull() ?: return@withContext
         val update = WearProtocol.decode(bytes, id) ?: return@withContext
-        accept(update, allowAlert)
+        accept(update, liveDelivery)
     }
 
-    suspend fun accept(update: WearUpdate, allowAlert: Boolean) {
+    suspend fun accept(update: WearUpdate, liveDelivery: Boolean) {
         ready.await()
         mutex.withLock {
-            val change = reduceWatchUpdate(_entries.value[update.ticketId], update, System.currentTimeMillis(), allowAlert)
+            val change = reduceWatchUpdate(_entries.value[update.ticketId], update, System.currentTimeMillis(), liveDelivery)
                 ?: return@withLock
             val entries = _entries.value + (update.ticketId to change.entry)
             persist(entries)
@@ -134,7 +134,7 @@ class WearRepository(context: Context) {
                     "wear://*${WearProtocol.JOURNEY_PREFIX}".toUri(), DataClient.FILTER_PREFIX,
                 ), 5, TimeUnit.SECONDS)
                 val items = try { buffer.map { it.freeze() } } finally { buffer.release() }
-                items.forEach { receive(it, allowAlert = false) }
+                items.forEach { receive(it, liveDelivery = false) }
                 val phone = Tasks.await(Wearable.getCapabilityClient(context).getCapability(
                     WearProtocol.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE,
                 ), 5, TimeUnit.SECONDS)

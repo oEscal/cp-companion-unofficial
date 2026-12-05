@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -38,12 +39,49 @@ internal val TrackAmber = Color(0xFFFFCE85)
 internal val TrackRed = Color(0xFFFFB4AB)
 
 @Composable
-internal fun TrainHeading(journey: WearJourney) {
+internal fun TrainHeading(journey: WearJourney, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_train), null, Modifier.size(20.dp), tint = TrackGreen)
+        Icon(painterResource(R.drawable.ic_train), null, Modifier.size(if (compact) 16.dp else 20.dp), tint = TrackGreen)
         Spacer(Modifier.width(6.dp))
         Text(listOfNotNull(journey.serviceLabel, journey.trainNumber).joinToString(" "),
-            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            fontSize = if (compact) 13.sp else 16.sp)
+    }
+}
+
+@Composable
+internal fun TripHeader(journey: WearJourney, now: Long) {
+    val target = journey.arrivalTarget()
+    if (target == null && !journey.hasSeatHeader(now)) {
+        TrainHeading(journey)
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { TrainHeading(journey, compact = true) }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(when {
+                journey.isStale(now) -> R.string.expected
+                journey.isOnBoard -> R.string.destination_countdown
+                else -> R.string.train_countdown
+            }),
+                fontSize = 11.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val seconds = target?.let { countdownSeconds(it, now) }
+            val value = when {
+                target == null -> "—"
+                journey.isStale(now) -> time(target, journey.eventTimeZoneId) ?: "—"
+                seconds == 0L -> stringResource(R.string.due_now)
+                else -> countdownText(requireNotNull(seconds))
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val scale = LocalDensity.current.fontScale
+                val maxSize = if (seconds == 0L || journey.isStale(now)) 20f else 28f
+                val size = (maxWidth.value / (value.length * .65f * scale)).coerceIn(14f, maxSize)
+                Text(value, fontSize = size.sp,
+                    fontWeight = FontWeight.Bold, color = if (journey.isStale(now)) TrackAmber else TrackGreen,
+                    textAlign = TextAlign.Center, modifier = Modifier.testTag("arrival-countdown"))
+            }
+        }
     }
 }
 
@@ -213,7 +251,9 @@ internal fun StationRow(journey: WearJourney, index: Int) {
             val scheduled = listOfNotNull(stop.scheduledArrival, stop.scheduledDeparture).map(::stopTime).distinct().joinToString(" / ").ifBlank { null }
             val expected = listOfNotNull(stop.expectedArrival, stop.expectedDeparture).map(::stopTime).distinct().joinToString(" / ").ifBlank { null }
             if (scheduled != null || expected != null) TimePair(scheduled, expected)
-            stop.platform?.takeIf(String::isNotBlank)?.let {
+            stop.platform?.takeIf {
+                it.isNotBlank() && (index == journey.passengerOriginIndex || index == journey.passengerDestinationIndex)
+            }?.let {
                 Text(stringResource(R.string.platform_value, it), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

@@ -3,6 +3,7 @@
     <string name="app_name">CP Companion</string>
     <string name="tracking_channel">Live journey tracking</string>
     <string name="alert_channel">Journey alerts</string>
+    <string name="alert_vibration_disabled">Journey vibration off</string>
     <string name="open_trip">Open trip</string>
     <string name="train_number">Train %1$s</string>
     <string name="carriage">Carriage</string>
@@ -15,6 +16,9 @@
     <string name="next_stop_value">Next: %1$s</string>
     <string name="approaching_origin">Train approaching</string>
     <string name="boarding_soon">Boarding soon</string>
+    <string name="train_countdown">Train in</string>
+    <string name="destination_countdown">Arrival in</string>
+    <string name="due_now">Due now</string>
     <string name="on_board">On board</string>
     <string name="board_now">Board now</string>
     <string name="approaching_destination">Approaching destination</string>

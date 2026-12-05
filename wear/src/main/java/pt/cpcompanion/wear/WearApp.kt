@@ -59,6 +59,9 @@ internal fun WearApp(
     onPromotionSettings: () -> Unit,
     onSync: () -> Unit,
     onShowNotification: (String) -> Unit,
+    alertVibrationEnabled: Boolean = true,
+    onAlertSettings: () -> Unit = {},
+    tripOpenRequest: Long = 0,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
@@ -75,7 +78,9 @@ internal fun WearApp(
     val entry = entries[selectedTicketId]
     val journey = entry?.update?.journey
     val state = rememberTransformingLazyColumnState()
-    LaunchedEffect(selectedTicketId, showNotices, journey?.showsSeat(now)) { state.scrollToItem(0) }
+    LaunchedEffect(selectedTicketId, showNotices, journey?.hasSeatHeader(now), journey?.isOnBoard, tripOpenRequest) {
+        state.scrollToItem(0)
+    }
     MaterialTheme {
         AppScaffold {
             ScreenScaffold(scrollState = state) { scaffoldPadding ->
@@ -99,6 +104,9 @@ internal fun WearApp(
                                 if (selectedTicketId == null && !notificationsEnabled) {
                                     item { Info(stringResource(R.string.notifications_disabled)) }
                                     item { WatchButton(stringResource(R.string.enable_notifications), onEnableNotifications) }
+                                } else if (selectedTicketId == null && !alertVibrationEnabled) {
+                                    item { Info(stringResource(R.string.alert_vibration_disabled)) }
+                                    item { WatchButton(stringResource(R.string.alert_channel), onAlertSettings) }
                                 } else if (selectedTicketId == null && !promotionEnabled) {
                                     item { Info(stringResource(R.string.promotion_disabled)) }
                                     item { WatchButton(stringResource(R.string.live_update_settings), onPromotionSettings) }
@@ -108,8 +116,8 @@ internal fun WearApp(
                                     if (journey == null || entry.update.lifecycle == WearLifecycle.REMOVED) {
                                         item { Info(stringResource(R.string.trip_unavailable)) }
                                     } else {
-                                        item { Section { TrainHeading(journey) } }
-                                        if (journey.showsSeat(now)) {
+                                        item { Section { TripHeader(journey, now) } }
+                                        if (journey.hasSeatHeader(now)) {
                                             item { BoardingValues(journey) }
                                         }
                                         item { Section { JourneyBadges(journey) } }
@@ -117,7 +125,7 @@ internal fun WearApp(
                                         item { Section { JourneyRoute(journey) } }
                                         item { JourneyProgress(journey) }
                                         item { Section { JourneyTimes(journey) } }
-                                        if (!journey.showsSeat(now)) item { BoardingValues(journey, large = false) }
+                                        if (!journey.hasSeatHeader(now)) item { BoardingValues(journey, large = false) }
                                         journey.messages.distinct().forEach { message -> item { Section { Info(message) } } }
                                         if (entry.dismissed && entry.update.lifecycle == WearLifecycle.ACTIVE) {
                                             item { WatchButton(stringResource(R.string.show_notification)) { onShowNotification(selectedTicketId) } }

@@ -40,6 +40,11 @@ internal class WearNotifications(private val context: Context) {
         PackageManager.PERMISSION_GRANTED && manager.areNotificationsEnabled() &&
         manager.getNotificationChannel(TRACKING_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
+    fun alertsCanVibrate(): Boolean {
+        val channel = manager.getNotificationChannel(ALERT_CHANNEL) ?: return true // Setup still in progress.
+        return channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.shouldVibrate()
+    }
+
     fun show(entry: WatchEntry, alert: WearAlert?, now: Long = System.currentTimeMillis()) {
         val update = entry.update
         val journey = update.journey
@@ -55,25 +60,32 @@ internal class WearNotifications(private val context: Context) {
         if (alert != null && manager.areNotificationsEnabled() &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         ) {
-            val text = listOf(
-                context.getString(R.string.train_number, journey.trainNumber),
-                "${journey.originName} → ${journey.destinationName}",
-                boardingText(journey),
-            ).filter(String::isNotBlank).joinToString("\n")
-            val notification = Notification.Builder(context, ALERT_CHANNEL)
-                .setSmallIcon(R.drawable.ic_train)
-                .setContentTitle(context.getString(if (alert.phase == PassengerPhase.ON_BOARD) R.string.board_now else phaseLabel(alert.phase)))
-                .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
-                .setContentIntent(openTrip(update.ticketId))
-                .addAction(openAction(update.ticketId))
-                .setCategory(Notification.CATEGORY_EVENT)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setAutoCancel(true)
-                .build()
-            try { manager.notify(alertTag(update.ticketId), ALERT_ID, notification) }
+            try { manager.notify(alertTag(update.ticketId), ALERT_ID, buildAlert(entry, alert)) }
             catch (_: SecurityException) { /* Respect notification permission changes. */ }
         }
+    }
+
+    internal fun buildAlert(entry: WatchEntry, alert: WearAlert): Notification {
+        val journey = requireNotNull(entry.update.journey)
+        val text = listOf(
+            context.getString(R.string.train_number, journey.trainNumber),
+            "${journey.originName} → ${journey.destinationName}",
+            boardingText(journey),
+        ).filter(String::isNotBlank).joinToString("\n")
+        return Notification.Builder(context, ALERT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_train)
+            .setContentTitle(context.getString(if (alert.phase == PassengerPhase.ON_BOARD) R.string.board_now else phaseLabel(alert.phase)))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openTrip(entry.update.ticketId))
+            .addAction(openAction(entry.update.ticketId))
+            .setWhen(alert.createdAtEpochMillis)
+            .setOnlyAlertOnce(false) // Each deduplicated journey event must be able to alert.
+            .setLocalOnly(true)
+            .setCategory(Notification.CATEGORY_EVENT)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .build()
     }
 
     internal fun buildTracking(entry: WatchEntry, now: Long): Notification {
@@ -122,8 +134,7 @@ internal class WearNotifications(private val context: Context) {
             // System timeout prevents an old countdown remaining apparently live if delivery stops.
             builder.setTimeoutAfter((journey.lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS - now).coerceAtLeast(1))
             if (seatVisible && seatText.isNotBlank()) {
-                listOfNotNull(journey.carriage?.takeIf(String::isNotBlank), journey.seat?.takeIf(String::isNotBlank))
-                    .joinToString("·").takeIf(String::isNotBlank)?.let(builder::setShortCriticalText)
+                journey.seatChipText().takeIf(String::isNotBlank)?.let(builder::setShortCriticalText)
             } else {
                 val event = journey.expectedEventEpochMillis ?: journey.scheduledEventEpochMillis
                 if (event != null && event > now) {
