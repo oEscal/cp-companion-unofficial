@@ -5,6 +5,7 @@
     <string name="alert_channel">Alertas de viagem</string>
     <string name="alert_vibration_disabled">Vibração de viagem desativada</string>
     <string name="open_trip">Abrir viagem</string>
+    <string name="hide_notification">Ocultar notificação</string>
     <string name="train_number">Comboio %1$s</string>
     <string name="carriage">Carruagem</string>
     <string name="seat">Lugar</string>

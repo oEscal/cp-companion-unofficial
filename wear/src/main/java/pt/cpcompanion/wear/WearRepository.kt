@@ -69,7 +69,7 @@ class WearRepository(context: Context) {
             val map = DataMapItem.fromDataItem(item).dataMap
             map.getByteArray(WearProtocol.PAYLOAD_KEY) ?: map.getAsset(WearProtocol.ASSET_KEY)?.let { asset ->
                 val response = Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset), 5, TimeUnit.SECONDS)
-                try { response.inputStream.use { it.readNBytes(WearProtocol.MAX_PAYLOAD_BYTES + 1) } }
+                try { response.inputStream.use { it.readWearPayload() } }
                 finally { response.release() }
             }
         }.getOrNull() ?: return@withContext

@@ -109,7 +109,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [wearos_small_round, wearos_large_round]
+        include:
+          - api-level: 30
+            target: android-wear
+            arch: x86
+            profile: wearos_small_round
+          - api-level: 33
+            target: android-wear
+            arch: x86_64
+            profile: wearos_small_round
+          - api-level: 36
+            target: android-wear-signed
+            arch: x86_64
+            profile: wearos_small_round
+          - api-level: '37.0'
+            target: android-wear-signed
+            arch: x86_64
+            profile: wearos_small_round
+          - api-level: '37.0'
+            target: android-wear-signed
+            arch: x86_64
+            profile: wearos_large_round
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,16 +147,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: '37.0'
-          target: android-wear-signed
-          arch: x86_64
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
           profile: ${{ matrix.profile }}
           disable-animations: true
           script: ./gradlew --no-daemon :wear:connectedDebugAndroidTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: wear-device-tests-${{ matrix.profile }}
+          name: wear-device-tests-api-${{ matrix.api-level }}-${{ matrix.profile }}
           path: |
             wear/build/reports/androidTests/
             wear/build/outputs/androidTest-results/

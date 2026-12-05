@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.ui.test.assertTextEquals
 import androidx.activity.ComponentActivity
 import android.view.WindowManager
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.ongoing.SerializationHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -56,15 +58,21 @@ class WearJourneyDeviceTest {
         compose.onNodeWithTag("boarding-seat").assertTextEquals("107A")
     }
 
-    @Test fun nativeNotificationPromotesTrackingAndOpensWatchTrip() {
+    @Test fun trackingNotificationUsesAvailablePresentationAndOpensWatchTrip() {
         val factory = WearNotifications(context).apply { createChannels() }
         val notification = factory.buildTracking(entry(), now)
         assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
-        assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+        if (Build.VERSION.SDK_INT >= 37) {
+            assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+            assertEquals("C24·107A", notification.shortCriticalText)
+            assertFalse(SerializationHelper.hasOngoingActivity(notification))
+        } else {
+            assertFalse(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+            assertTrue(SerializationHelper.hasOngoingActivity(notification))
+        }
         assertTrue(notification.extras.getString(Notification.EXTRA_TITLE)!!.contains("107A"))
-        assertEquals("C24·107A", notification.shortCriticalText)
         assertEquals(context.packageName, notification.contentIntent.creatorPackage)
-        assertEquals(1, notification.actions.size)
+        assertEquals(if (Build.VERSION.SDK_INT >= 37) 1 else 2, notification.actions.size)
         assertNotNull(notification.deleteIntent)
         assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
     }

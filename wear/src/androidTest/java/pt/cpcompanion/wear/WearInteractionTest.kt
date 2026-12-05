@@ -30,6 +30,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.filters.SdkSuppress
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.MaterialTheme
@@ -55,6 +56,19 @@ class WearInteractionTest {
             it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             it.setTurnScreenOn(true)
         }
+    }
+
+    @Test @SdkSuppress(maxSdkVersion = 36)
+    fun unsupportedPromotionSettingsAreNotShownOnOlderWear() {
+        compose.setContent {
+            WearApp(entries = emptyMap(), loaded = true, selectedTicketId = null,
+                notificationsEnabled = true, promotionEnabled = false, synchronizing = false,
+                onSelect = {}, onEnableNotifications = {}, onPromotionSettings = {},
+                onSync = {}, onShowNotification = {})
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(R.string.promotion_disabled)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.live_update_settings)).assertDoesNotExist()
     }
 
     @Test fun pullAtTopRefreshesOnceAndBusyPullDoesNotRepeat() {

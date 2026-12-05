@@ -1,6 +1,8 @@
 package pt.cpcompanion.wear
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,6 +64,7 @@ internal fun WearApp(
     alertVibrationEnabled: Boolean = true,
     onAlertSettings: () -> Unit = {},
     tripOpenRequest: Long = 0,
+    promotionSupported: Boolean = Build.VERSION.SDK_INT >= 37,
 ) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
@@ -69,6 +72,7 @@ internal fun WearApp(
     BackHandler(selectedTicketId != null && !showNotices) { onSelect(null) }
     BackHandler(showNotices) { showNotices = false }
     val context = LocalContext.current
+    val activity = LocalActivity.current
     var notices by remember { mutableStateOf("") }
     LaunchedEffect(showNotices) {
         if (showNotices) notices = withContext(Dispatchers.IO) {
@@ -82,87 +86,95 @@ internal fun WearApp(
         state.scrollToItem(0)
     }
     MaterialTheme {
-        AppScaffold {
-            ScreenScaffold(scrollState = state) { scaffoldPadding ->
-                // Key the gesture state to the screen so an interrupted pull never carries over.
-                androidx.compose.runtime.key(selectedTicketId, showNotices) {
-                    PullToRefresh(refreshing = synchronizing && !showNotices, enabled = !showNotices,
-                        onRefresh = onSync) {
-                        TransformingLazyColumn(
-                            state = state,
-                            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
-                                top = scaffoldPadding.calculateTopPadding() + 8.dp,
-                                bottom = scaffoldPadding.calculateBottomPadding() + 24.dp),
-                            verticalArrangement = Arrangement.Top,
-                        ) {
-                            if (showNotices) {
-                                item { Label(stringResource(R.string.notices)) }
-                                // Paragraph-sized rows keep the long notice document scrollable on a watch.
-                                notices.chunked(1500).forEach { paragraph -> item { Text(paragraph, fontSize = 12.sp) } }
-                            } else {
-                                if (selectedTicketId == null && !notificationsEnabled) {
-                                    item { Info(stringResource(R.string.notifications_disabled)) }
-                                    item { WatchButton(stringResource(R.string.enable_notifications), onEnableNotifications) }
-                                } else if (selectedTicketId == null && !alertVibrationEnabled) {
-                                    item { Info(stringResource(R.string.alert_vibration_disabled)) }
-                                    item { WatchButton(stringResource(R.string.alert_channel), onAlertSettings) }
-                                } else if (selectedTicketId == null && !promotionEnabled) {
-                                    item { Info(stringResource(R.string.promotion_disabled)) }
-                                    item { WatchButton(stringResource(R.string.live_update_settings), onPromotionSettings) }
-                                }
-                                if (!loaded) item { Info(stringResource(R.string.loading)) }
-                                else if (selectedTicketId != null) {
-                                    if (journey == null || entry.update.lifecycle == WearLifecycle.REMOVED) {
-                                        item { Info(stringResource(R.string.trip_unavailable)) }
-                                    } else {
-                                        item { Section { TripHeader(journey, now) } }
-                                        if (journey.hasSeatHeader(now)) {
-                                            item { BoardingValues(journey) }
-                                        }
-                                        item { Section { JourneyBadges(journey) } }
-                                        item { Section { JourneyStatus(journey, entry.update.lifecycle == WearLifecycle.ACTIVE && journey.isStale(now)) } }
-                                        item { Section { JourneyRoute(journey) } }
-                                        item { JourneyProgress(journey) }
-                                        item { Section { JourneyTimes(journey) } }
-                                        if (!journey.hasSeatHeader(now)) item { BoardingValues(journey, large = false) }
-                                        journey.messages.distinct().forEach { message -> item { Section { Info(message) } } }
-                                        if (entry.dismissed && entry.update.lifecycle == WearLifecycle.ACTIVE) {
-                                            item { WatchButton(stringResource(R.string.show_notification)) { onShowNotification(selectedTicketId) } }
-                                        }
-                                        item { Section { Info(journey.serviceDate) } }
-                                        itemsIndexed(journey.stops, key = { index, stop -> "$index:${stop.code}" }) { index, _ ->
-                                            StationRow(journey, index)
-                                        }
-                                    }
+        WearSwipeDismiss(screenKey = if (showNotices) "notices" else selectedTicketId, onDismissed = {
+            when {
+                showNotices -> showNotices = false
+                selectedTicketId != null -> onSelect(null)
+                else -> activity?.finish()
+            }
+        }) {
+            AppScaffold {
+                ScreenScaffold(scrollState = state) { scaffoldPadding ->
+                    // Key the gesture state to the screen so an interrupted pull never carries over.
+                    androidx.compose.runtime.key(selectedTicketId, showNotices) {
+                        PullToRefresh(refreshing = synchronizing && !showNotices, enabled = !showNotices,
+                            onRefresh = onSync) {
+                            TransformingLazyColumn(
+                                state = state,
+                                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
+                                    top = scaffoldPadding.calculateTopPadding() + 8.dp,
+                                    bottom = scaffoldPadding.calculateBottomPadding() + 24.dp),
+                                verticalArrangement = Arrangement.Top,
+                            ) {
+                                if (showNotices) {
+                                    item { Label(stringResource(R.string.notices)) }
+                                    // Paragraph-sized rows keep the long notice document scrollable on a watch.
+                                    notices.chunked(1500).forEach { paragraph -> item { Text(paragraph, fontSize = 12.sp) } }
                                 } else {
-                                    item { Section { Label(stringResource(R.string.app_name)) } }
-                                    val journeys = entries.values.filter { it.update.journey != null && it.update.lifecycle != WearLifecycle.REMOVED }
-                                        .sortedWith(compareBy<WatchEntry> { it.update.lifecycle != WearLifecycle.ACTIVE }.thenByDescending { it.update.revision })
-                                    if (journeys.isEmpty()) {
-                                        item { Label(stringResource(R.string.no_journeys)) }
-                                        item { Info(stringResource(R.string.phone_tracking_hint)) }
+                                    if (selectedTicketId == null && !notificationsEnabled) {
+                                        item { Info(stringResource(R.string.notifications_disabled)) }
+                                        item { WatchButton(stringResource(R.string.enable_notifications), onEnableNotifications) }
+                                    } else if (selectedTicketId == null && !alertVibrationEnabled) {
+                                        item { Info(stringResource(R.string.alert_vibration_disabled)) }
+                                        item { WatchButton(stringResource(R.string.alert_channel), onAlertSettings) }
+                                    } else if (selectedTicketId == null && promotionSupported && !promotionEnabled) {
+                                        item { Info(stringResource(R.string.promotion_disabled)) }
+                                        item { WatchButton(stringResource(R.string.live_update_settings), onPromotionSettings) }
                                     }
-                                    journeys.forEach { saved ->
-                                        item {
-                                            val trip = requireNotNull(saved.update.journey)
-                                            Section {
-                                                Button(onClick = { onSelect(saved.update.ticketId) }, modifier = Modifier.fillMaxWidth(),
-                                                    colors = ButtonDefaults.filledTonalButtonColors()) {
-                                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                        TrainHeading(trip)
-                                                        Text("${trip.originName} → ${trip.destinationName}", fontSize = 13.sp, textAlign = TextAlign.Center)
-                                                        JourneyProgress(trip)
+                                    if (!loaded) item { Info(stringResource(R.string.loading)) }
+                                    else if (selectedTicketId != null) {
+                                        if (journey == null || entry.update.lifecycle == WearLifecycle.REMOVED) {
+                                            item { Info(stringResource(R.string.trip_unavailable)) }
+                                        } else {
+                                            item { Section { TripHeader(journey, now) } }
+                                            if (journey.hasSeatHeader(now)) {
+                                                item { BoardingValues(journey) }
+                                            }
+                                            item { Section { JourneyBadges(journey) } }
+                                            item { Section { JourneyStatus(journey, entry.update.lifecycle == WearLifecycle.ACTIVE && journey.isStale(now)) } }
+                                            item { Section { JourneyRoute(journey) } }
+                                            item { JourneyProgress(journey) }
+                                            item { Section { JourneyTimes(journey) } }
+                                            if (!journey.hasSeatHeader(now)) item { BoardingValues(journey, large = false) }
+                                            journey.messages.distinct().forEach { message -> item { Section { Info(message) } } }
+                                            if (entry.dismissed && entry.update.lifecycle == WearLifecycle.ACTIVE) {
+                                                item { WatchButton(stringResource(R.string.show_notification)) { onShowNotification(selectedTicketId) } }
+                                            }
+                                            item { Section { Info(journey.serviceDate) } }
+                                            itemsIndexed(journey.stops, key = { index, stop -> "$index:${stop.code}" }) { index, _ ->
+                                                StationRow(journey, index)
+                                            }
+                                        }
+                                    } else {
+                                        item { Section { Label(stringResource(R.string.app_name)) } }
+                                        val journeys = entries.values.filter { it.update.journey != null && it.update.lifecycle != WearLifecycle.REMOVED }
+                                            .sortedWith(compareBy<WatchEntry> { it.update.lifecycle != WearLifecycle.ACTIVE }.thenByDescending { it.update.revision })
+                                        if (journeys.isEmpty()) {
+                                            item { Label(stringResource(R.string.no_journeys)) }
+                                            item { Info(stringResource(R.string.phone_tracking_hint)) }
+                                        }
+                                        journeys.forEach { saved ->
+                                            item {
+                                                val trip = requireNotNull(saved.update.journey)
+                                                Section {
+                                                    Button(onClick = { onSelect(saved.update.ticketId) }, modifier = Modifier.fillMaxWidth(),
+                                                        colors = ButtonDefaults.filledTonalButtonColors()) {
+                                                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            TrainHeading(trip)
+                                                            Text("${trip.originName} → ${trip.destinationName}", fontSize = 13.sp, textAlign = TextAlign.Center)
+                                                            JourneyProgress(trip)
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                if (selectedTicketId == null) item {
-                                    Button(onClick = { showNotices = true }, modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.childButtonColors()) {
-                                        Text(stringResource(R.string.notices), fontSize = 12.sp, textAlign = TextAlign.Center)
+                                    if (selectedTicketId == null) item {
+                                        Button(onClick = { showNotices = true }, modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.childButtonColors()) {
+                                            Text(stringResource(R.string.notices), fontSize = 12.sp, textAlign = TextAlign.Center)
+                                        }
                                     }
                                 }
                             }

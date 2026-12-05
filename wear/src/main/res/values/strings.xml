@@ -5,6 +5,7 @@
     <string name="alert_channel">Journey alerts</string>
     <string name="alert_vibration_disabled">Journey vibration off</string>
     <string name="open_trip">Open trip</string>
+    <string name="hide_notification">Hide notification</string>
     <string name="train_number">Train %1$s</string>
     <string name="carriage">Carriage</string>
     <string name="seat">Seat</string>

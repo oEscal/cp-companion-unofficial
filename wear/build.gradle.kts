@@ -29,7 +29,7 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "pt.cpcompanion"
-        minSdk = 37
+        minSdk = 30
         targetSdk = 37
         versionCode = Regex("versionCode = (\\d+)").find(phoneBuild)!!.groupValues[1].toInt()
         versionName = Regex("versionName = \"([^\"]+)\"").find(phoneBuild)!!.groupValues[1]
@@ -105,6 +105,7 @@ dependencies {
         }
     }
     implementation(libs.androidx.wear.phone.interactions)
+    implementation(libs.androidx.wear.ongoing)
     implementation(libs.androidx.wear.compose.material3)
     implementation(libs.androidx.wear.compose.foundation)
     implementation(libs.androidx.activity.compose)

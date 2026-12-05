@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +17,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.wear.shared.WatchEntry
 import pt.cpcompanion.wear.shared.WearJourney
@@ -26,7 +29,8 @@ import pt.cpcompanion.wear.shared.reduceWatchUpdate
 /** Verifies Android accepts the alert on the vibrating channel; motor feedback needs a real watch. */
 @RunWith(AndroidJUnit4::class)
 class WearAlertPostingDeviceTest {
-    @get:Rule val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule val permission: TestRule = if (Build.VERSION.SDK_INT >= 33)
+        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS) else RuleChain.emptyRuleChain()
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val manager get() = context.getSystemService(NotificationManager::class.java)
     private val factory get() = WearNotifications(context)

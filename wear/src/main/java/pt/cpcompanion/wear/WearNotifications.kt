@@ -9,8 +9,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.SystemClock
+import androidx.annotation.RequiresApi
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.LocusIdCompat
 import androidx.core.net.toUri
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -36,8 +43,13 @@ internal class WearNotifications(private val context: Context) {
         })
     }
 
-    fun canPostTracking(): Boolean = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED && manager.areNotificationsEnabled() &&
+    fun hasNotificationPermission(): Boolean = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    // Older Wear versions do not have a promotion setting to enable.
+    fun promotionEnabled(): Boolean = Build.VERSION.SDK_INT < 37 || manager.canPostPromotedNotifications()
+
+    fun canPostTracking(): Boolean = hasNotificationPermission() && manager.areNotificationsEnabled() &&
         manager.getNotificationChannel(TRACKING_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
     fun alertsCanVibrate(): Boolean {
@@ -57,9 +69,7 @@ internal class WearNotifications(private val context: Context) {
             try { manager.notify(trackingTag(update.ticketId), TRACKING_ID, buildTracking(entry, now)) }
             catch (_: SecurityException) { /* Permission changed after checking. */ }
         }
-        if (alert != null && manager.areNotificationsEnabled() &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        ) {
+        if (alert != null && manager.areNotificationsEnabled() && hasNotificationPermission()) {
             try { manager.notify(alertTag(update.ticketId), ALERT_ID, buildAlert(entry, alert)) }
             catch (_: SecurityException) { /* Respect notification permission changes. */ }
         }
@@ -89,6 +99,12 @@ internal class WearNotifications(private val context: Context) {
     }
 
     internal fun buildTracking(entry: WatchEntry, now: Long): Notification {
+        return if (Build.VERSION.SDK_INT >= 37) buildLiveTracking(entry, now) else buildLegacyTracking(entry, now)
+    }
+
+    // Keep Wear OS 7's native notification path independent from the compatibility implementation.
+    @RequiresApi(37)
+    private fun buildLiveTracking(entry: WatchEntry, now: Long): Notification {
         val update = entry.update
         val journey = requireNotNull(update.journey)
         val stale = journey.isStale(now)
@@ -141,6 +157,67 @@ internal class WearNotifications(private val context: Context) {
                     builder.setWhen(event).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 }
             }
+        }
+        return builder.build()
+    }
+
+    private fun buildLegacyTracking(entry: WatchEntry, now: Long): Notification {
+        val update = entry.update
+        val journey = requireNotNull(update.journey)
+        val stale = journey.isStale(now)
+        val expiry = if (stale) 0L else journey.lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS
+        val seatVisible = journey.showsSeat(now)
+        val route = "${journey.originName} → ${journey.destinationName}"
+        val status = context.getString(phaseLabel(journey.phase))
+        val title = if (seatVisible) boardingText(journey).ifBlank { status }
+        else context.getString(R.string.train_number, journey.trainNumber)
+        val details = listOfNotNull(
+            if (seatVisible) context.getString(R.string.train_number, journey.trainNumber) else status,
+            route,
+            journey.expectedEventEpochMillis?.let { epoch ->
+                runCatching { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of(journey.eventTimeZoneId)).format(Instant.ofEpochMilli(epoch)) }
+                    .getOrNull()?.let { "${context.getString(R.string.expected)} $it" }
+            },
+            journey.delayMinutes?.let { context.getString(R.string.delay_minutes, it) },
+            journey.platform?.takeIf(String::isNotBlank)?.let { context.getString(R.string.platform_value, it) },
+            journey.nextStopName?.let { context.getString(R.string.next_stop_value, it) },
+            if (stale) context.getString(R.string.stale_data) else null,
+        ).joinToString(" · ")
+        val openTrip = openTrip(update.ticketId)
+        val builder = NotificationCompat.Builder(context, TRACKING_CHANNEL)
+            .setSmallIcon(R.drawable.ic_train)
+            .setContentTitle(title)
+            .setContentText(details)
+            .setSubText(route)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(details))
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setColorized(false)
+            .setContentIntent(openTrip)
+            .setDeleteIntent(dismissIntent(update.ticketId, update.sessionId, expiry))
+            .setLocusId(LocusIdCompat(update.ticketId))
+            .addAction(R.drawable.ic_train, context.getString(R.string.open_trip), openTrip)
+            // Some older versions cannot swipe away an ongoing notification.
+            .addAction(0, context.getString(R.string.hide_notification), dismissIntent(update.ticketId, update.sessionId, 0))
+        if (!stale) {
+            val max = journey.progressMax.coerceAtLeast(1)
+            builder.setProgress(max, journey.progress.coerceIn(0, max), false)
+                .setTimeoutAfter((expiry - now).coerceAtLeast(1))
+            val ongoingStatus = Status.Builder().addPart("info", Status.TextPart(
+                if (seatVisible) journey.seatChipText().ifBlank { status } else title))
+            val event = journey.expectedEventEpochMillis ?: journey.scheduledEventEpochMillis
+            if (event != null && event > now) {
+                builder.setWhen(event).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                ongoingStatus.addPart("eta", Status.TimerPart(SystemClock.elapsedRealtime() + (event - now)))
+                    .addTemplate("#info# · #eta#")
+            } else ongoingStatus.addTemplate("#info#")
+            OngoingActivity.Builder(context, trackingTag(update.ticketId), TRACKING_ID, builder)
+                .setStaticIcon(R.drawable.ic_train)
+                .setTouchIntent(openTrip)
+                .setStatus(ongoingStatus.build())
+                .build().apply(context)
         }
         return builder.build()
     }

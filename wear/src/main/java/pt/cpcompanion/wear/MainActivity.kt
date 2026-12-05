@@ -1,11 +1,11 @@
 package pt.cpcompanion.wear
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,7 +54,9 @@ class MainActivity : ComponentActivity() {
                 onSelect = { selectedTicket.value = it },
                 onEnableNotifications = ::enableNotifications,
                 onPromotionSettings = {
-                    openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    val action = if (Build.VERSION.SDK_INT >= 37) Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS
+                    else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                    openSettings(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                 },
                 onSync = { lifecycleScope.launch { repository.synchronize() } },
                 onShowNotification = { id -> lifecycleScope.launch { repository.showAgain(id) } },
@@ -74,7 +76,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !getPreferences(MODE_PRIVATE).getBoolean("permission_requested", false)
         ) {
             getPreferences(MODE_PRIVATE).edit { putBoolean("permission_requested", true) }
@@ -84,10 +87,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val manager = getSystemService(NotificationManager::class.java)
-        notificationsEnabled.value = WearNotifications(this).canPostTracking()
-        alertVibrationEnabled.value = WearNotifications(this).alertsCanVibrate()
-        promotionEnabled.value = manager.canPostPromotedNotifications()
+        val notifications = WearNotifications(this)
+        notificationsEnabled.value = notifications.canPostTracking()
+        alertVibrationEnabled.value = notifications.alertsCanVibrate()
+        promotionEnabled.value = notifications.promotionEnabled()
         lifecycleScope.launch { repository.refresh() }
     }
 
@@ -106,7 +109,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enableNotifications() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
         ) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))

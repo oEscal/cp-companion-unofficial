@@ -939,5 +939,15 @@
       }
     ],
     "pom": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom"
+  },
+  {
+    "coordinate": "androidx.wear:wear-ongoing:1.1.1",
+    "licenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "pom": "https://dl.google.com/dl/android/maven2/androidx/wear/wear-ongoing/1.1.1/wear-ongoing-1.1.1.pom"
   }
 ]
