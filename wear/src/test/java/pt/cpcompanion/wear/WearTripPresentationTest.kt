@@ -14,6 +14,25 @@ class WearTripPresentationTest {
         expectedDestinationEpochMillis = now + 3_900_000, lastSuccessfulFetchEpochMillis = now,
     )
 
+    @Test fun headingsUseServiceAcronymsInsteadOfFullNames() {
+        for ((label, acronym) in listOf(
+            "Intercidades" to "IC", "  inter cidades  " to "IC", "IC" to "IC",
+            "Alfa Pendular" to "AP", "Alfa" to "AP", "AP" to "AP",
+            "Inter-Regional" to "IR", "Inter Regional" to "IR", "IR" to "IR",
+            "Regional" to "R", "R" to "R", "Comboios Urbanos do Porto" to "U", "Urbano" to "U",
+            "Internacional" to "IN", "Celta" to "IN", "INT" to "IN",
+        )) {
+            assertEquals(label, "$acronym 620", journey.copy(trainNumber = "620", serviceLabel = label).trainHeadingText())
+        }
+    }
+
+    @Test fun missingOrUnrecognizedServiceDoesNotInventAnAcronym() {
+        for (label in listOf(null, "", "  ")) {
+            assertEquals("133", journey.copy(serviceLabel = label).trainHeadingText())
+        }
+        assertEquals("Special 133", journey.copy(serviceLabel = " Special ").trainHeadingText())
+    }
+
     @Test fun boardingCountsDownToTrainArrivalNotDepartureAfterDwell() {
         assertEquals(now + 90_000, journey.arrivalTarget())
         assertEquals("1:30", countdownText(countdownSeconds(journey.arrivalTarget()!!, now)))

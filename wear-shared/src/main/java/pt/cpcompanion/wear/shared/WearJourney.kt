@@ -132,11 +132,16 @@ data class WatchEntry(
     val dismissed: Boolean get() = dismissedSessionId == update.sessionId
 }
 
-data class WatchChange(val entry: WatchEntry, val alert: WearAlert?)
+/** Keep only ordering/dismissal metadata after tracking ends, so old deliveries cannot restore it. */
+fun WatchEntry.withoutFinishedJourney(): WatchEntry = if (update.lifecycle == WearLifecycle.ACTIVE) this
+else copy(update = update.copy(journey = null, alert = null))
+
+data class WatchChange(val entry: WatchEntry, val alert: WearAlert?, val notificationEntry: WatchEntry = entry)
 
 /**
- * Persist before notifying. A sync is silent for an unknown journey, but must deliver a new,
- * fresh event for a known journey: polling can beat the live listener to the same revision.
+ * Persist before notifying. Finished journey details are used only for the final notification.
+ * A sync is silent for an unknown journey, but must deliver a new, fresh event for a known
+ * journey: polling can beat the live listener to the same revision.
  */
 fun reduceWatchUpdate(previous: WatchEntry?, update: WearUpdate, now: Long, liveDelivery: Boolean): WatchChange? {
     if (previous != null && update.revision <= previous.update.revision) return null
@@ -150,7 +155,7 @@ fun reduceWatchUpdate(previous: WatchEntry?, update: WearUpdate, now: Long, live
             update.lifecycle != WearLifecycle.REMOVED && update.journey?.isStale(now) == false &&
             now - it.createdAtEpochMillis in 0 until WearProtocol.STALE_AFTER_MILLIS
     }
-    return WatchChange(entry, alert)
+    return WatchChange(entry.withoutFinishedJourney(), alert, notificationEntry = entry)
 }
 
 fun PassengerPhase.isWearAlertPhase(): Boolean = this in setOf(

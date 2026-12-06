@@ -208,8 +208,8 @@ See the time until the train reaches your boarding station, then your carriage a
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="screenshots/wear-status-chip-countdown.png"><img src="screenshots/wear-status-chip-countdown.png" width="300" alt="Edited Wear OS watch-face example with a bottom train chip showing 07:06 until arrival at the boarding station"></a><br>
-      <sub>7 minutes and 6 seconds until the train arrives.</sub>
+      <a href="screenshots/wear-status-chip-countdown.png"><img src="screenshots/wear-status-chip-countdown.png" width="300" alt="Edited Wear OS watch-face example with a bottom train chip showing 24:43 until arrival at the boarding station"></a><br>
+      <sub>24 minutes and 43 seconds until the train arrives.</sub>
     </td>
     <td align="center" width="50%">
       <a href="screenshots/wear-status-chip-boarding.png"><img src="screenshots/wear-status-chip-boarding.png" width="300" alt="Edited Wear OS watch-face example with a bottom train chip showing carriage C10 and seat 32"></a><br>

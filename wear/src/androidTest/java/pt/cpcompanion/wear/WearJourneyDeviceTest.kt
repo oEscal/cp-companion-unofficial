@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import android.view.WindowManager
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.wear.compose.material3.MaterialTheme
@@ -56,6 +57,15 @@ class WearJourneyDeviceTest {
         compose.setContent { MaterialTheme { BoardingValues(entry().update.journey!!.copy(carriage = null)) } }
         compose.onNodeWithTag("boarding-carriage").assertTextEquals(context.getString(R.string.not_provided))
         compose.onNodeWithTag("boarding-seat").assertTextEquals("107A")
+    }
+
+    @Test fun tripHeaderShowsServiceAcronymBesideArrivalCountdown() {
+        val journey = entry().update.journey!!.copy(trainNumber = "620", serviceLabel = "Intercidades",
+            expectedEventEpochMillis = now + 60_000)
+        compose.setContent { MaterialTheme { TripHeader(journey, now) } }
+        compose.onNodeWithText("IC 620").assertExists()
+        compose.onNodeWithText("Intercidades 620").assertDoesNotExist()
+        compose.onNodeWithTag("arrival-countdown").assertTextEquals("1:00")
     }
 
     @Test fun trackingNotificationUsesAvailablePresentationAndOpensWatchTrip() {

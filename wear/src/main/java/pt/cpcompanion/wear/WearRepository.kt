@@ -32,15 +32,17 @@ import pt.cpcompanion.wear.shared.WearLifecycle
 import pt.cpcompanion.wear.shared.WearProtocol
 import pt.cpcompanion.wear.shared.WearUpdate
 import pt.cpcompanion.wear.shared.reduceWatchUpdate
+import pt.cpcompanion.wear.shared.withoutFinishedJourney
 
-class WearRepository(context: Context) {
+class WearRepository internal constructor(context: Context, private val cache: EncryptedWearCache) {
+    constructor(context: Context) : this(context, EncryptedWearCache(context.applicationContext))
+
     private val context = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val syncMutex = Mutex()
     private val _synchronizing = MutableStateFlow(false)
     val synchronizing = _synchronizing.asStateFlow()
-    private val cache = EncryptedWearCache(this.context)
     private val notifications = WearNotifications(this.context)
     private val _entries = MutableStateFlow<Map<String, WatchEntry>>(emptyMap())
     val entries = _entries.asStateFlow()
@@ -53,7 +55,13 @@ class WearRepository(context: Context) {
             cache.read()?.let { encoded ->
                 runCatching { WearProtocol.json.decodeFromString<List<WatchEntry>>(encoded) }.getOrNull()
                     ?.filter { it.update.schemaVersion == WearProtocol.VERSION }
-                    ?.let { _entries.value = it.associateBy { entry -> entry.update.ticketId } }
+                    ?.let { cached ->
+                        val entries = cached.map(WatchEntry::withoutFinishedJourney)
+                            .associateBy { entry -> entry.update.ticketId }
+                        // Migrate old caches too; hiding finished cards alone would retain their details.
+                        if (cached.any { it != entries[it.update.ticketId] }) persist(entries)
+                        _entries.value = entries
+                    }
             }
             notifications.createChannels()
             _entries.value.values.forEach { notifications.show(it, null) }
@@ -85,7 +93,7 @@ class WearRepository(context: Context) {
             val entries = _entries.value + (update.ticketId to change.entry)
             persist(entries)
             _entries.value = entries
-            notifications.show(change.entry, change.alert)
+            notifications.show(change.notificationEntry, change.alert)
             configureBridging()
             scheduleAging()
         }

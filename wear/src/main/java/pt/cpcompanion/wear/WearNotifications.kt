@@ -60,16 +60,20 @@ internal class WearNotifications(private val context: Context) {
     fun show(entry: WatchEntry, alert: WearAlert?, now: Long = System.currentTimeMillis()) {
         val update = entry.update
         val journey = update.journey
-        if (journey == null || update.lifecycle == WearLifecycle.REMOVED || entry.dismissed) {
+        if (update.lifecycle == WearLifecycle.REMOVED || entry.dismissed) {
             cancel(update.ticketId)
             return
         }
         if (update.lifecycle == WearLifecycle.ENDED) manager.cancel(trackingTag(update.ticketId), TRACKING_ID)
-        else if (canPostTracking()) {
+        else if (journey == null) {
+            cancel(update.ticketId)
+            return
+        } else if (canPostTracking()) {
             try { manager.notify(trackingTag(update.ticketId), TRACKING_ID, buildTracking(entry, now)) }
             catch (_: SecurityException) { /* Permission changed after checking. */ }
         }
-        if (alert != null && manager.areNotificationsEnabled() && hasNotificationPermission()) {
+        // A metadata-only ended entry must not cancel or recreate the final arrival alert on refresh.
+        if (alert != null && journey != null && manager.areNotificationsEnabled() && hasNotificationPermission()) {
             try { manager.notify(alertTag(update.ticketId), ALERT_ID, buildAlert(entry, alert)) }
             catch (_: SecurityException) { /* Respect notification permission changes. */ }
         }

@@ -1,7 +1,27 @@
 package pt.cpcompanion.wear
 
+import java.text.Normalizer
+import java.util.Locale
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.wear.shared.WearJourney
+
+internal fun WearJourney.trainHeadingText(): String {
+    val label = serviceLabel?.trim()?.takeIf(String::isNotEmpty)
+    val normalized = label?.let { Normalizer.normalize(it, Normalizer.Form.NFD) }
+        ?.replace(Regex("\\p{M}+"), "")?.lowercase(Locale.ROOT)?.replace(Regex("[^a-z0-9]"), "")
+    val shortLabel = when {
+        normalized in setOf("ap", "alfa") || normalized?.startsWith("alfapendular") == true -> "AP"
+        normalized == "ic" || normalized?.startsWith("intercidades") == true || normalized == "intercity" -> "IC"
+        normalized == "ir" || normalized?.startsWith("interregional") == true -> "IR"
+        normalized == "r" || normalized?.startsWith("regional") == true -> "R"
+        normalized == "u" || normalized?.startsWith("urb") == true ||
+            normalized?.startsWith("comboiosurban") == true || normalized?.startsWith("comboiourban") == true -> "U"
+        normalized in setOf("in", "int") || normalized?.startsWith("celta") == true ||
+            normalized?.startsWith("internacional") == true || normalized?.startsWith("international") == true -> "IN"
+        else -> label
+    }
+    return listOfNotNull(shortLabel, trainNumber.trim().takeIf(String::isNotEmpty)).joinToString(" ")
+}
 
 internal val WearJourney.isOnBoard: Boolean
     get() = phase == PassengerPhase.ON_BOARD || phase == PassengerPhase.APPROACHING_DESTINATION

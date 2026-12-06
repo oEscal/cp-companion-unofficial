@@ -43,7 +43,7 @@ internal fun TrainHeading(journey: WearJourney, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_train), null, Modifier.size(if (compact) 16.dp else 20.dp), tint = TrackGreen)
         Spacer(Modifier.width(6.dp))
-        Text(listOfNotNull(journey.serviceLabel, journey.trainNumber).joinToString(" "),
+        Text(journey.trainHeadingText(),
             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
             fontSize = if (compact) 13.sp else 16.sp)
     }

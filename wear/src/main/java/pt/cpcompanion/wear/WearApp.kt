@@ -124,7 +124,7 @@ internal fun WearApp(
                                     }
                                     if (!loaded) item { Info(stringResource(R.string.loading)) }
                                     else if (selectedTicketId != null) {
-                                        if (journey == null || entry.update.lifecycle == WearLifecycle.REMOVED) {
+                                        if (journey == null || entry.update.lifecycle != WearLifecycle.ACTIVE) {
                                             item { Info(stringResource(R.string.trip_unavailable)) }
                                         } else {
                                             item { Section { TripHeader(journey, now) } }
@@ -148,8 +148,8 @@ internal fun WearApp(
                                         }
                                     } else {
                                         item { Section { Label(stringResource(R.string.app_name)) } }
-                                        val journeys = entries.values.filter { it.update.journey != null && it.update.lifecycle != WearLifecycle.REMOVED }
-                                            .sortedWith(compareBy<WatchEntry> { it.update.lifecycle != WearLifecycle.ACTIVE }.thenByDescending { it.update.revision })
+                                        val journeys = entries.values.filter { it.update.journey != null && it.update.lifecycle == WearLifecycle.ACTIVE }
+                                            .sortedByDescending { it.update.revision }
                                         if (journeys.isEmpty()) {
                                             item { Label(stringResource(R.string.no_journeys)) }
                                             item { Info(stringResource(R.string.phone_tracking_hint)) }
