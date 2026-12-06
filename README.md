@@ -146,6 +146,77 @@ Ongoing trip progress uses an Android Live Update. Ticket-import confirmations a
   </tbody>
 </table>
 
+### Wear OS walkthrough
+
+![Animated preview of the Wear OS companion walkthrough](screenshots/wear-os-walkthrough.gif)
+
+[Watch the full Wear OS walkthrough (MP4)](screenshots/wear-os-walkthrough.mp4)
+
+Live notifications, boarding details, station progress, and arrival on the watch. This shortened preview uses a sample journey recorded on a Wear OS 7 emulator.
+
+### Wear OS screenshots
+
+<table>
+  <tr>
+    <th>Tracked journey</th>
+    <th>Ready to board</th>
+    <th>On board</th>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="screenshots/wear-journeys.png"><img src="screenshots/wear-journeys.png" width="220" alt="Watch journey list with train IC 721 from Aveiro to Porto Campanhã"></a><br>
+      <sub>Open a journey being tracked on the paired phone.</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/wear-boarding.png"><img src="screenshots/wear-boarding.png" width="220" alt="Watch trip showing the train arriving in 2:06, carriage 10, seat 32, platform 2, and a three-minute delay"></a><br>
+      <sub>Train arrival countdown, carriage, and seat take priority before boarding.</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/wear-on-board.png"><img src="screenshots/wear-on-board.png" width="220" alt="Watch trip with the countdown to the destination above carriage 10 and seat 32"></a><br>
+      <sub>After boarding, time to the destination stays above the seat details.</sub>
+    </td>
+  </tr>
+  <tr>
+    <th>Stations passed</th>
+    <th>Calling points</th>
+    <th>Arrival alert</th>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="screenshots/wear-passed-stations.png"><img src="screenshots/wear-passed-stations.png" width="220" alt="Watch station timeline with green check marks for passed stations, including the boarding station Aveiro"></a><br>
+      <sub>Green checks mark stations the train has already passed.</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/wear-calling-points.png"><img src="screenshots/wear-calling-points.png" width="220" alt="Watch calling points highlighting Vila Nova de Gaia as the next stop and Porto Campanhã as the passenger's destination"></a><br>
+      <sub>Follow the next stop and see where to leave the train.</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="screenshots/wear-arrival-notification.png"><img src="screenshots/wear-arrival-notification.png" width="220" alt="Watch arrival notification for train 721 from Aveiro to Porto Campanhã with carriage 10 and seat 32"></a><br>
+      <sub>Journey alerts appear on the watch, including arrival at the destination.</sub>
+    </td>
+  </tr>
+</table>
+
+### Wear OS watch-face chips
+
+See the time until the train reaches your boarding station, then your carriage and seat as boarding approaches. These are **edited watch-face examples** using the demo journey; [chip appearance depends on the device and watch face](https://developer.android.com/training/wearables/versions/7/features#live-updates).
+
+<table>
+  <tr>
+    <th>Arrival countdown</th>
+    <th>Carriage and seat</th>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="screenshots/wear-status-chip-countdown.png"><img src="screenshots/wear-status-chip-countdown.png" width="300" alt="Edited Wear OS watch-face example with a bottom train chip showing 07:06 until arrival at the boarding station"></a><br>
+      <sub>7 minutes and 6 seconds until the train arrives.</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="screenshots/wear-status-chip-boarding.png"><img src="screenshots/wear-status-chip-boarding.png" width="300" alt="Edited Wear OS watch-face example with a bottom train chip showing carriage C10 and seat 32"></a><br>
+      <sub>Near boarding: C10 for carriage 10, followed by seat 32.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Install
 
