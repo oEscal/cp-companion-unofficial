@@ -26,15 +26,18 @@ During the journey, the notification continues to show delays and the time remai
 - PDF import from the file picker or Android open/share, with editable review of every outbound/return journey before anything is saved.
 - Manual entry, confirmed paste/share import, opt-in SMS inbox import, and optional default-SMS-app notification detection.
 - Automatic tracking scheduled one hour before departure for validated future journeys, with recovery after reboot and schedule changes.
+- Wear OS 3+ companion with live tracking, journey alerts, large carriage/seat details, and visual station progress.
 - Local encrypted ticket storage, English and Portuguese UI, and light/dark/system themes.
 
 For a PDF ticket, open **Tickets > Choose PDF**, or open/share a PDF with CP Companion from your file manager. Check the prefilled train, date, stations, times, reference, carriage, and seat. For return tickets, use **Next journey** to review the other direction, then **Confirm and save** to save all journeys. Cancelling discards the entire import. Unfinished edits and review progress survive Android process recreation through encrypted saved state. Matching SMS/PDF imports reuse the same ticket and retain tracking preferences. PDF processing stays on the device; original text-based CP PDFs are supported (up to 10 MB and 20 pages), including services without assigned seats. Scans and password-protected PDFs are not supported.
 
 ## Wear OS companion
 
-The companion supports **Wear OS 3 or newer**. Wear OS 7+ uses native Live Updates; older watches use ongoing notifications and an Ongoing Activity indicator. During boarding it prioritizes carriage and seat; opening the notification's trip action shows the journey on the watch, with large seat details, platform, times, delays, service information, and calling points. Phone and watch use the same boarding-display rule. Journey alerts follow the phone's boarding, destination, arrival, and cancellation events.
+The companion supports **Wear OS 3 or newer**, in English and Portuguese. Wear OS 7+ uses native Live Updates; older watches use ongoing notifications and an Ongoing Activity indicator. Tap a notification to open its journey on the watch. During the phone's boarding-chip window, the Wear OS 7 chip prioritizes carriage and seat, such as **C10 · 32**. The trip screen shows large carriage/seat values and a countdown to the train's arrival at the boarding station; after boarding it keeps those values visible and counts down to the destination. Colored station markers show passed, next, future, and skipped stops. Journey alerts follow the phone's boarding, destination, arrival, and cancellation events.
 
-Install the phone APK on your Android phone and `cp-companion-wear.apk` on the paired watch, open the watch app once, and allow notifications if requested (Wear OS 4+). Both APKs must come from matching builds with the same signing certificate. Start tracking on the phone; the watch receives the data through Google Play services. On Wear OS 7+, Live Updates also require promotion enabled; the watch manufacturer controls their exact appearance. Older watches show carriage and seat in the notification and trip screen, without the Wear OS 7 text chip. The companion shows cached data when disconnected and marks old data as stale. Dismissing its notification does not stop phone tracking. [Setup, builds, and test scenarios](docs/WEAR_OS.md).
+Install the phone and watch APKs from the same release, then open the watch app once and allow notifications if requested (Wear OS 4+). Follow the [watch installation guide](docs/WEAR_OS_INSTALL.md) for Wi-Fi pairing and installation commands. Both apps must use the same signing certificate. Tracking starts on the phone and synchronizes through Google Play services; pull down at the top of the watch journey list or trip screen for a manual refresh. Finished journeys are removed automatically. Active journeys remain readable when disconnected, with stale data marked. Dismissing a watch notification does not stop phone tracking.
+
+On Wear OS 7+, Live Updates require promotion enabled; the watch manufacturer controls their exact appearance. Older watches show carriage and seat in the notification and trip screen, without the Wear OS 7 text chip. [Builds, implementation details, and test scenarios](docs/WEAR_OS.md).
 
 ## Screenshots
 
@@ -231,6 +234,10 @@ Requires **Android 11 (API 30) or newer**. Check [Releases](https://github.com/o
 1. Download `cp-companion.apk` and `SHA256SUMS` from the same release. Compare the APK's SHA-256 with the listed value.
 2. Open the APK on Android and allow installation from that browser/file manager when prompted.
 3. Grant notifications for visible tracking. SMS inbox, notification access, and exact-alarm access are optional and explained in the Automation tab.
+
+### Install on a Wear OS watch
+
+The optional companion requires **Wear OS 3 or newer**, paired with the Android phone. Download `cp-companion-wear.apk` and `SHA256SUMS` from the same release as the phone app, verify the checksum, and install the watch APK on the watch using ADB over Wi-Fi. The phone APK does not install the watch app automatically. See the [step-by-step watch installation guide](docs/WEAR_OS_INSTALL.md) for pairing, commands, notification setup, and updates.
 
 ### Android restricted settings
 

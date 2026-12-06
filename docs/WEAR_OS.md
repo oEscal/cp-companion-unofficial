@@ -4,6 +4,8 @@ The `wear` APK requires Wear OS 3 (API 30) or newer, while compiling and targeti
 
 ## Setup and artifacts
 
+For release APK downloads and step-by-step installation on a physical watch, see [Install the Wear OS companion](WEAR_OS_INSTALL.md).
+
 Install the phone APK and watch APK on their respective paired devices. Both use `pt.cpcompanion` and must have the same signing certificate. Open the watch app once and grant notification permission when requested on Wear OS 4+ (API 33+). Keep the tracking notification channel enabled; on Wear OS 7+, enable Live Update promotion in watch settings for promoted surfaces. Older watches do not show unsupported permission or promotion prompts. The app syncs when opened and once per minute while visible; pull down at the top of the journey list or trip screen to request an extra sync. Google Play services must be available on both devices.
 
 `./build.sh` runs phone/shared/watch tests, lint, and debug/release builds. Debug outputs are `app/build/outputs/apk/debug/app-debug.apk` and `wear/build/outputs/apk/debug/wear-debug.apk`. The Wear build reads its version code/name from the phone Gradle file. CI exposes `wear-os-build-and-reports` separately from `android-build-and-reports`. `tools/build_release.sh` produces `dist/cp-companion-wear.apk`, verifies both APKs against `CP_RELEASE_CERT_SHA256`, and includes both signing reports in release staging. Unsigned local release builds do not prove release signing. Publication is separate from local builds.
