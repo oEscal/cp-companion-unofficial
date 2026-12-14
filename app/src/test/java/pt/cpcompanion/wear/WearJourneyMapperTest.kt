@@ -11,6 +11,8 @@ import pt.cpcompanion.model.StationRef
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TrainStop
 import pt.cpcompanion.model.TrainTrip
+import pt.cpcompanion.wear.shared.WearProtocol
+import pt.cpcompanion.wear.shared.nextWearUpdate
 
 class WearJourneyMapperTest {
     private val date = LocalDate.of(2026, 12, 4)
@@ -62,6 +64,18 @@ class WearJourneyMapperTest {
         assertEquals(listOf("Test service information", "No network"), twice.messages)
         assertTrue(twice.dataStale)
         assertEquals(initial.lastSuccessfulFetchEpochMillis, twice.lastSuccessfulFetchEpochMillis)
+    }
+
+    @Test fun finishedUpdateKeepsFinalAlertWithoutRetainingTheTimetable() {
+        val now = trip.fetchedAtEpochMillis
+        val snapshot = TripStateResolver().resolve(ticket, trip, Instant.ofEpochMilli(now))
+        val journey = snapshot.toWearJourney(trip, null)
+        val active = nextWearUpdate(null, ticket.id, journey, true, now, "session")
+        assertSame(active, active.forWearDelivery())
+        val ended = nextWearUpdate(active, ticket.id, journey.copy(phase = PassengerPhase.ARRIVED), true, now + 1, "unused")
+        val decoded = WearProtocol.decode(WearProtocol.encode(ended.forWearDelivery()), ticket.id)
+        assertNotNull(ended.alert)
+        assertEquals(ended.copy(journey = ended.journey!!.copy(stops = emptyList(), messages = emptyList())), decoded)
     }
 
     @Test fun missingCarriageDoesNotDiscardSeatOrInventAssignment() {

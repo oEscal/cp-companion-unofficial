@@ -27,7 +27,14 @@ class SecureStorage internal constructor(context: Context, preferenceName: Strin
 
     /** Use only for ownership/session state that must be durable before the next platform call. */
     fun putDurable(key: String, value: String) {
-        check(prefs.edit().putString(key, encrypt(value)).commit()) {
+        putDurable(mapOf(key to value))
+    }
+
+    /** Commit related encrypted entries together so recovery never sees a partial update. */
+    fun putDurable(values: Map<String, String>) {
+        val editor = prefs.edit()
+        values.forEach { (key, value) -> editor.putString(key, encrypt(value)) }
+        check(editor.commit()) {
             "Could not persist encrypted app state"
         }
     }

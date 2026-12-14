@@ -41,8 +41,9 @@ class SecureStorageTest {
 
     @Test
     fun damagedEntryIsRemovedWithoutDeletingOtherEntries() {
-        storage.putDurable(first, "synthetic-first")
-        storage.putDurable(second, "synthetic-second")
+        storage.putDurable(mapOf(first to "synthetic-first", second to "synthetic-second"))
+        assertEquals("synthetic-first", SecureStorage(context).get(first))
+        assertEquals("synthetic-second", SecureStorage(context).get(second))
         context.getSharedPreferences("secure_store", Context.MODE_PRIVATE).edit()
             .putString(first, "not-an-encrypted-envelope").commit()
         assertNull(storage.get(first))

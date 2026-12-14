@@ -5,10 +5,15 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class CoordinatedResponse<T : Any>(
     val value: T,
@@ -68,15 +73,35 @@ class CpRequestCoordinator internal constructor(
         forceRefresh: Boolean = false,
         request: suspend () -> T,
     ): CoordinatedResponse<T> {
-        val now = System.currentTimeMillis()
-        val lookup = stateMutex.withLock {
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val lookup = lookup(key, forceRefresh)
+            lookup.fresh?.let { cached ->
+                @Suppress("UNCHECKED_CAST")
+                return CoordinatedResponse(cached.value as T, cached.fetchedAtEpochMillis, stale = false)
+            }
+            val shared = checkNotNull(lookup.deferred)
+            if (lookup.owner) return runRequest(key, ttlMillis, lookup.stale, shared, request)
+            try {
+                return shared.await().toResponse()
+            } catch (cancelled: CancellationException) {
+                // A screen may close while a tracking service is awaiting the same GET.
+                // Only the cancelled owner leaves. Active callers elect one replacement.
+                currentCoroutineContext().ensureActive()
+            }
+        }
+    }
+
+    private suspend fun lookup(key: String, forceRefresh: Boolean): Lookup =
+        stateMutex.withLock {
+            val now = System.currentTimeMillis()
             pruneCacheLocked(now)
             val cached = cache[key]
             if (!forceRefresh && cached != null && cached.expiresAtEpochMillis > now) {
                 Lookup(fresh = cached, stale = cached, deferred = null, owner = false)
             } else {
                 val existing = inFlight[key]
-                if (existing != null) {
+                if (existing != null && !existing.isCancelled) {
                     Lookup(fresh = null, stale = cached, deferred = existing, owner = false)
                 } else {
                     val created = CompletableDeferred<SharedResult>()
@@ -86,22 +111,17 @@ class CpRequestCoordinator internal constructor(
             }
         }
 
-        lookup.fresh?.let { cached ->
-            @Suppress("UNCHECKED_CAST")
-            return CoordinatedResponse(
-                value = cached.value as T,
-                fetchedAtEpochMillis = cached.fetchedAtEpochMillis,
-                stale = false,
-            )
-        }
-
-        val staleCandidate = lookup.stale
-        val shared = checkNotNull(lookup.deferred)
-        if (!lookup.owner) return shared.await().toResponse()
-
+    private suspend fun <T : Any> runRequest(
+        key: String,
+        ttlMillis: Long,
+        staleCandidate: CacheEntry?,
+        shared: CompletableDeferred<SharedResult>,
+        request: suspend () -> T,
+    ): CoordinatedResponse<T> {
         try {
-            val cooldown = cooldownUntilEpochMillis.get()
-            if (cooldown > System.currentTimeMillis()) {
+            // A different request can receive HTTP 429 while this one waits for a token.
+            val cooldown = acquirePermitOrCooldown()
+            if (cooldown != null) {
                 staleCandidate?.let { cached ->
                     val result = SharedResult(
                         value = cached.value,
@@ -115,7 +135,6 @@ class CpRequestCoordinator internal constructor(
                 throw ApiCooldownException(cooldown, key)
             }
 
-            acquirePermit()
             counters.compute(counterKey(key)) { _, count -> (count ?: 0L) + 1L }
             val value = request()
             val fetchedAt = System.currentTimeMillis()
@@ -154,7 +173,9 @@ class CpRequestCoordinator internal constructor(
             shared.completeExceptionally(error)
             throw error
         } finally {
-            stateMutex.withLock { inFlight.remove(key, shared) }
+            withContext(NonCancellable) {
+                stateMutex.withLock { inFlight.remove(key, shared) }
+            }
         }
     }
 
@@ -216,9 +237,10 @@ class CpRequestCoordinator internal constructor(
         cooldownUntilEpochMillis = cooldownUntilEpochMillis,
     )
 
-    private suspend fun acquirePermit() {
-        if (!rateLimitEnabled) return
+    private suspend fun acquirePermitOrCooldown(): Long? {
+        if (!rateLimitEnabled) return cooldownUntil()
         while (true) {
+            cooldownUntil()?.let { return it }
             val waitMs = rateMutex.withLock {
                 val now = System.nanoTime()
                 val elapsedSeconds = (now - lastRefillNanos).coerceAtLeast(0L) / 1_000_000_000.0
@@ -231,7 +253,7 @@ class CpRequestCoordinator internal constructor(
                     (((1.0 - tokens) / TOKENS_PER_SECOND) * 1000.0).toLong().coerceAtLeast(50L)
                 }
             }
-            if (waitMs == 0L) return
+            if (waitMs == 0L) return cooldownUntil()
             delay(waitMs + Random.nextLong(25L, 151L))
         }
     }

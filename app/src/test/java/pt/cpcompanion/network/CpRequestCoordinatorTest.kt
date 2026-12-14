@@ -2,7 +2,10 @@ package pt.cpcompanion.network
 
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -10,6 +13,72 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CpRequestCoordinatorTest {
+    @Test
+    fun cancellingOwnerLetsActiveWaitersShareOneReplacement() = runBlocking {
+        val coordinator = CpRequestCoordinator()
+        val owner = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.execute<String>("trip", 0) { awaitCancellation() }
+        }
+        val release = CompletableDeferred<String>()
+        var replacements = 0
+        val waiters = List(2) {
+            async(start = CoroutineStart.UNDISPATCHED) {
+                coordinator.execute("trip", 0) {
+                    replacements++
+                    release.await()
+                }
+            }
+        }
+        owner.cancelAndJoin()
+        release.complete("fresh")
+        waiters.forEach { assertEquals("fresh", it.await()) }
+        assertEquals(1, replacements)
+    }
+
+    @Test
+    fun cancellingWaiterDoesNotRetryOrCancelOwner() = runBlocking {
+        val coordinator = CpRequestCoordinator()
+        val release = CompletableDeferred<String>()
+        val owner = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.execute("trip", 0) { release.await() }
+        }
+        val waiter = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.execute<String>("trip", 0) { error("cancelled caller retried") }
+        }
+        waiter.cancelAndJoin()
+        release.complete("fresh")
+        assertEquals("fresh", owner.await())
+        assertEquals(1L, coordinator.requestCounters()["trip"])
+    }
+
+    @Test
+    fun queuedRequestHonorsCooldownStartedWhileWaitingForPermit() = runBlocking {
+        val coordinator = CpRequestCoordinator()
+        coordinator.execute("trip", 60_000) { "cached" }
+        repeat(6) { coordinator.execute<Unit>("other-$it", 0) {} }
+        val release = CompletableDeferred<Unit>()
+        val limited = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching {
+                coordinator.execute<String>("limited", 0) {
+                    release.await()
+                    throw ApiHttpException(429, message = "limited")
+                }
+            }
+        }
+        val queued = async(start = CoroutineStart.UNDISPATCHED) {
+            coordinator.executeWithMetadata<String>("trip", 60_000, forceRefresh = true) {
+                error("sent request during cooldown")
+            }
+        }
+        release.complete(Unit)
+        assertTrue(limited.await().exceptionOrNull() is ApiHttpException)
+        val response = queued.await()
+        assertTrue(response.stale)
+        assertEquals("cached", response.value)
+        assertEquals(coordinator.cooldownUntil(), response.cooldownUntilEpochMillis)
+        assertEquals(1L, coordinator.requestCounters()["trip"])
+    }
+
     @Test
     fun identicalConcurrentRequestsUseOneUpstreamCall() = runBlocking {
         val coordinator = CpRequestCoordinator()

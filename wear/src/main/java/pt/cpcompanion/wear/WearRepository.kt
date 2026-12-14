@@ -107,10 +107,11 @@ class WearRepository internal constructor(context: Context, private val cache: E
             persist(entries)
             _entries.value = entries
             notifications.cancel(ticketId)
+            scheduleAging()
         }
     }
 
-    suspend fun showAgain(ticketId: String) {
+    suspend fun showAgain(ticketId: String) = withContext(Dispatchers.IO) {
         ready.await()
         mutex.withLock {
             val entry = _entries.value[ticketId] ?: return@withLock
@@ -123,10 +124,13 @@ class WearRepository internal constructor(context: Context, private val cache: E
         }
     }
 
-    suspend fun refresh() {
+    suspend fun refresh() = withContext(Dispatchers.IO) {
         ready.await()
         mutex.withLock {
-            _entries.value.values.forEach { notifications.show(it, null) }
+            // Ended and removed entries were already handled on delivery or at startup.
+            _entries.value.values.forEach {
+                if (it.update.lifecycle == WearLifecycle.ACTIVE) notifications.show(it, null)
+            }
             configureBridging()
         }
     }

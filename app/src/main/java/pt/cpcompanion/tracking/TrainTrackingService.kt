@@ -182,7 +182,7 @@ class TrainTrackingService : Service() {
                     return@launch
                 }
                 try {
-                    ticket = resolveStationsIfNeeded(ticket)
+                    ticket = resolveStationsIfNeeded(ticket) ?: continue
                     val previous = container.stores.tracking(ticketId)
 
                     val previousPhase = previous?.phase
@@ -221,7 +221,7 @@ class TrainTrackingService : Service() {
                             )
                         }
                     }
-                    container.stores.saveTracking(snapshot)
+                    container.stores.saveTracking(snapshot.copy(liveTrip = trip))
                     container.wearSync.update(snapshot, trip)
                     TrackingSessionRegistry.heartbeat(ticketId)
                     if (!updateNotification(snapshot)) {
@@ -283,7 +283,7 @@ class TrainTrackingService : Service() {
         }
     }
 
-    private suspend fun resolveStationsIfNeeded(ticket: Ticket): Ticket {
+    private suspend fun resolveStationsIfNeeded(ticket: Ticket): Ticket? {
         if (ticket.originStationCode.isNotBlank() && ticket.destinationStationCode.isNotBlank()) return ticket
         var stations = container.repository.cachedStations()
         var resolved = container.smsTicketImporter.resolveTicketStations(ticket, stations)
@@ -294,7 +294,7 @@ class TrainTrackingService : Service() {
         if (resolved.originStationCode.isBlank() || resolved.destinationStationCode.isBlank()) {
             throw TripResolutionException("The ticket stations could not be matched")
         }
-        return container.stores.upsertTicket(resolved)
+        return container.stores.replaceTicketIfUnchanged(ticket, resolved)
     }
 
     @Synchronized

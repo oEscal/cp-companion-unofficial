@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pt.cpcompanion.TrainTrackerApplication
@@ -15,6 +16,32 @@ import pt.cpcompanion.model.TicketDirection
 import pt.cpcompanion.model.TicketSource
 
 class ImportedTicketDeduplicationTest {
+    @Test
+    fun lateValidationCannotOverwriteAnEditReenableTrackingOrRestoreADeletedTicket() = runBlocking {
+        val stores = ApplicationProvider.getApplicationContext<TrainTrackerApplication>().container.stores
+        stores.awaitReady()
+        val id = UUID.randomUUID().toString()
+        try {
+            val original = stores.upsertTicket(Ticket(
+                id = id, trainNumber = "722", serviceDate = LocalDate.now().plusDays(2).toString(),
+                originStationCode = "94-AVE", destinationStationCode = "94-COI",
+            ))
+            val validated = original.copy(automationState = TicketAutomationState.SCHEDULED)
+            val edited = stores.updateTicket(id) { it.copy(seat = "26") }!!
+            assertNull(stores.replaceTicketIfUnchanged(original, validated))
+            assertEquals(edited, stores.ticket(id))
+            val disabled = edited.copy(automaticTrackingEnabled = false, automationState = TicketAutomationState.DISABLED)
+            assertEquals(disabled, stores.replaceTicketIfUnchanged(edited, disabled))
+            assertNull(stores.replaceTicketIfUnchanged(edited, validated))
+            assertEquals(disabled, stores.ticket(id))
+            stores.deleteTicket(id)
+            assertNull(stores.replaceTicketIfUnchanged(disabled, validated))
+            assertNull(stores.ticket(id))
+        } finally {
+            stores.deleteTicket(id)
+        }
+    }
+
     @Test
     fun smsAndPdfImportsReuseTheRecordAndRememberBothIdsInEitherOrder() = runBlocking {
         val stores = ApplicationProvider.getApplicationContext<TrainTrackerApplication>().container.stores

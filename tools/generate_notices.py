@@ -15,10 +15,35 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'app/build/generated/third-party-notices/assets/third-party-notices.txt'
 
 
+def indexed_notices(data: bytes, metadata: bytes) -> list[tuple[str, str]]:
+    """Split Play services bundles only when the index accounts for every byte."""
+    try:
+        index = json.loads(metadata)
+        parts = []
+        cursor = 0
+        for component, span in sorted(index.items(), key=lambda item: item[1]['start']):
+            start = span['start']
+            end = start + span['length']
+            if not start < end <= len(data) or data[cursor:start] != f'\n\n{component}:\n\n'.encode():
+                return []
+            parts.append((component, data[start:end].decode('utf-8')))
+            cursor = end
+        return parts if cursor == len(data) else []
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []  # Keep the entire document if an upstream format changes.
+
+
 def embedded_notices(data: bytes, prefix: str = ''):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in sorted(archive.namelist()):
             if name.endswith(('/', '.class')): continue
+            if name == 'third_party_licenses.txt' and 'third_party_licenses.json' in archive.NameToInfo:
+                # The generator groups identical texts while retaining every artifact and component.
+                parts = indexed_notices(archive.read(name), archive.read('third_party_licenses.json'))
+                if parts:
+                    for component, text in parts:
+                        yield prefix + name + ' / ' + component, text
+                    continue
             if any(word in name.lower() for word in ('license', 'notice', 'copyright')):
                 yield prefix + name, archive.read(name).decode('utf-8').strip()
             elif name == 'classes.jar' or (name.startswith('libs/') and name.endswith('.jar')):

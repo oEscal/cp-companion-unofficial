@@ -3,7 +3,15 @@ package pt.cpcompanion.wear
 import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.wear.shared.WearJourney
+import pt.cpcompanion.wear.shared.WearLifecycle
 import pt.cpcompanion.wear.shared.WearStop
+import pt.cpcompanion.wear.shared.WearUpdate
+
+/** Finished trips only need the final alert, passenger summary and ordering information. */
+internal fun WearUpdate.forWearDelivery(): WearUpdate =
+    if (lifecycle == WearLifecycle.ENDED && journey != null) {
+        copy(journey = journey?.copy(stops = emptyList(), messages = emptyList()))
+    } else this
 
 internal fun TrackingSnapshot.toWearJourney(trip: TrainTrip?, previous: WearJourney?): WearJourney = WearJourney(
     trainNumber = trainNumber,

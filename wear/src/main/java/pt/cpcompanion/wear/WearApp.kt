@@ -32,6 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -66,21 +69,31 @@ internal fun WearApp(
     tripOpenRequest: Long = 0,
     promotionSupported: Boolean = Build.VERSION.SDK_INT >= 37,
 ) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
     var showNotices by rememberSaveable { mutableStateOf(false) }
     BackHandler(selectedTicketId != null && !showNotices) { onSelect(null) }
     BackHandler(showNotices) { showNotices = false }
     val context = LocalContext.current
     val activity = LocalActivity.current
-    var notices by remember { mutableStateOf("") }
+    var notices by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(showNotices) {
-        if (showNotices) notices = withContext(Dispatchers.IO) {
-            context.assets.open("third-party-notices.txt").bufferedReader().use { it.readText() }
-        }
+        notices = if (showNotices) withContext(Dispatchers.IO) {
+            context.assets.open("third-party-notices.txt").bufferedReader().use { it.readText().chunked(1500) }
+        } else emptyList()
     }
     val entry = entries[selectedTicketId]
     val journey = entry?.update?.journey
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val countdownVisible = !showNotices && journey != null && entry.update.lifecycle == WearLifecycle.ACTIVE
+    var now by remember(selectedTicketId) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycle, countdownVisible) {
+        if (!countdownVisible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+    }
     val state = rememberTransformingLazyColumnState()
     LaunchedEffect(selectedTicketId, showNotices, journey?.hasSeatHeader(now), journey?.isOnBoard, tripOpenRequest) {
         state.scrollToItem(0)
@@ -110,7 +123,7 @@ internal fun WearApp(
                                 if (showNotices) {
                                     item { Label(stringResource(R.string.notices)) }
                                     // Paragraph-sized rows keep the long notice document scrollable on a watch.
-                                    notices.chunked(1500).forEach { paragraph -> item { Text(paragraph, fontSize = 12.sp) } }
+                                    notices.forEach { paragraph -> item { Text(paragraph, fontSize = 12.sp) } }
                                 } else {
                                     if (selectedTicketId == null && !notificationsEnabled) {
                                         item { Info(stringResource(R.string.notifications_disabled)) }

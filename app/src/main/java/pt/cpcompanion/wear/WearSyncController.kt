@@ -72,7 +72,6 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
             revision = revision(old), lifecycle = WearLifecycle.ENDED,
             journey = old.journey?.copy(phase = PassengerPhase.STOPPED), alert = null,
         )
-        updates[ticketId] = ended
         persist(ended)
     }
 
@@ -110,7 +109,6 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
         val journey = snapshot.toWearJourney(trip, old?.journey)
         val now = System.currentTimeMillis()
         val update = nextWearUpdate(old, snapshot.ticketId, journey, allowAlert, now, UUID.randomUUID().toString())
-        updates[snapshot.ticketId] = update
         persist(update)
     }
 
@@ -119,26 +117,32 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
         updates.toMap().forEach { (id, old) ->
             if (id !in tickets && old.lifecycle != WearLifecycle.REMOVED) {
                 // Persist a tombstone; a disconnected watch must learn about deletion on reconnect.
-                updates[id] = old.copy(revision = revision(old), lifecycle = WearLifecycle.REMOVED, journey = null, alert = null)
+                persist(old.copy(revision = revision(old), lifecycle = WearLifecycle.REMOVED, journey = null, alert = null))
             } else if (old.lifecycle == WearLifecycle.ACTIVE && id !in stores().activeTicketIds.value) {
-                updates[id] = old.copy(
+                persist(old.copy(
                     revision = revision(old), lifecycle = WearLifecycle.ENDED,
                     journey = old.journey?.copy(phase = PassengerPhase.STOPPED), alert = null,
-                )
+                ))
             }
-            if (updates[id] != old) persist(requireNotNull(updates[id]))
         }
     }
 
     private fun persist(update: WearUpdate) {
         // One bounded encrypted value per ticket avoids the recovery store's envelope size limit.
-        cache.putDurable(CACHE_PREFIX + update.ticketId, WearProtocol.json.encodeToString(update))
-        cache.putDurable(INDEX_KEY, WearProtocol.json.encodeToString(updates.keys.toList()))
+        val saved = update.forWearDelivery()
+        val values = mutableMapOf(CACHE_PREFIX + saved.ticketId to WearProtocol.json.encodeToString(saved))
+        // IDs stay indexed even for deletions so offline watches can catch up.
+        if (saved.ticketId !in updates) {
+            values[INDEX_KEY] = WearProtocol.json.encodeToString(updates.keys.toList() + saved.ticketId)
+        }
+        cache.putDurable(values)
+        updates[saved.ticketId] = saved
     }
 
     private fun revision(old: WearUpdate?): Long = maxOf(System.currentTimeMillis(), (old?.revision ?: 0L) + 1)
 
     private fun publishAll() {
+        if (updates.isEmpty()) return
         val now = System.currentTimeMillis()
         if (now - lastCapabilityCheck >= 60_000L) {
             companionInstalled = try {
@@ -153,6 +157,7 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
             // Tombstones contain only opaque IDs and must retract previously synchronized data.
             if (!companionInstalled && update.lifecycle != WearLifecycle.REMOVED) return@forEach
             val sent = lastPublished[update.ticketId]
+            if (sent === update && update.lifecycle != WearLifecycle.ACTIVE) return@forEach
             if (!shouldPublishWearUpdate(sent, update, lastSentAt[update.ticketId] ?: 0, now)) return@forEach
             val bytes = WearProtocol.encode(update)
             if (bytes.size > WearProtocol.MAX_PAYLOAD_BYTES) {

@@ -348,6 +348,14 @@ class AppStores(context: Context) {
         return upsertTicket(transform(current))
     }
 
+    /** A lookup that started before an edit or deletion must not undo the newer decision. */
+    @Synchronized
+    internal fun replaceTicketIfUnchanged(expected: Ticket, replacement: Ticket): Ticket? {
+        require(expected.id == replacement.id)
+        if (ticket(expected.id) != expected) return null
+        return upsertTicket(replacement)
+    }
+
     fun updateAutomation(
         ticketId: String,
         state: TicketAutomationState,

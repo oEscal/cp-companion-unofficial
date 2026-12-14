@@ -178,10 +178,8 @@ internal fun TripScreen(
     var showTrackingDialog by remember(trip.trainNumber, trip.serviceDate, screen.favoriteTripKey) { mutableStateOf(false) }
     var showFavoriteDialog by remember(trip.trainNumber, trip.serviceDate, screen.favoriteTripKey) { mutableStateOf(false) }
     var editingFavorite by remember(trip.trainNumber, trip.serviceDate, screen.favoriteTripKey) { mutableStateOf(false) }
-    val tracking by viewModel.tracking.collectAsStateWithLifecycle()
-    val activeSnapshot = tracking?.takeIf {
-        it.trainNumber == trip.trainNumber && it.serviceDate == trip.serviceDate
-    }
+    val snapshots by viewModel.trackingSnapshots.collectAsStateWithLifecycle()
+    val activeSnapshot = screen.activeSnapshot(snapshots)
     val futureService = trip.isFutureService()
     val completed = !futureService && (
         activeSnapshot?.phase == PassengerPhase.ARRIVED ||

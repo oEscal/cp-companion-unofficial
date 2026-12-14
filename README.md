@@ -243,7 +243,11 @@ The optional companion requires **Wear OS 3 or newer**, paired with the Android 
 
 On Android 13 and newer, Android may block notification access as a restricted setting for some installs. If you see a “Restricted setting” warning, open **Settings > Apps > CP Companion > ⋮ > Allow restricted settings**, then return to the Automation tab and enable notification access. Without notification access, automatic detection of CP ticket messages posted by your default SMS app cannot work. Automatic SMS inbox import is separate and requires SMS permission plus explicit opt-in in the Automation tab. See [Google's restricted-settings instructions](https://support.google.com/android/answer/12623953); allow this setting only if you trust the app.
 
-Install future releases over the existing app to preserve journeys. Updates must use the same signing certificate. Development debug builds use the separate application ID `pt.cpcompanion.preview`, so they can coexist with the release app without changing its data. Each installation keeps its own local data; uninstalling either deletes that installation's data. See [privacy and deletion](PRIVACY.md).
+Install future releases over the existing app to preserve journeys. Updates must use the same signing certificate. Debug and release builds both use `pt.cpcompanion`, so use a separate device or emulator to test a debug build alongside a release. Uninstalling the app deletes its local data. See [privacy and deletion](PRIVACY.md).
+
+### Storage
+
+The phone APK includes the user interface, tracking and sync code, and PDFBox fonts and character maps for offline ticket import. The watch APK is separate. Android's [installed app size](https://developer.android.com/reference/android/app/usage/StorageStats#getAppBytes()) also counts optimized code and any extracted native libraries. Downloaded station and train catalogues count toward app data. They are compressed on the next successful refresh.
 
 ## Build
 

@@ -288,6 +288,7 @@
     <string name="service_date">Service date</string>
     <string name="notification_permission_required_tracking">Notification permission is required for visible automatic trip tracking.</string>
     <string name="selected_ticket_unavailable">The selected ticket is no longer available</string>
+    <string name="ticket_changed_during_lookup">The ticket changed or was removed. Check your tickets before trying again.</string>
     <string name="automation_state_reconciled">Automation state reconciled</string>
     <string name="cp_configuration_refreshed">CP configuration and automation state refreshed</string>
     <string name="paste_or_share_ticket_first">Paste or share a CP ticket SMS first</string>

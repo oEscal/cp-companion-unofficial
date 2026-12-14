@@ -278,6 +278,8 @@ data class TrackingSnapshot(
     val eventTimeZoneId: String = "Europe/Lisbon",
     /** Updated by the running service and used for diagnostics/recovery decisions. */
     val serviceHeartbeatEpochMillis: Long = lastAttemptEpochMillis,
+    /** In-memory timetable for an open trip screen. Keep recovery checkpoints small. */
+    @Transient val liveTrip: TrainTrip? = null,
 )
 
 private val SEARCH_COMBINING_MARKS = Regex("\\p{M}+")

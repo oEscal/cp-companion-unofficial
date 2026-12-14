@@ -289,6 +289,7 @@
     <string name="service_date">Data do serviço</string>
     <string name="notification_permission_required_tracking">A permissão de notificações é necessária para mostrar o acompanhamento automático da viagem.</string>
     <string name="selected_ticket_unavailable">O bilhete selecionado já não está disponível</string>
+    <string name="ticket_changed_during_lookup">O bilhete foi alterado ou eliminado. Verifique os seus bilhetes antes de tentar novamente.</string>
     <string name="automation_state_reconciled">Estado do acompanhamento automático reconciliado</string>
     <string name="cp_configuration_refreshed">Configuração da CP e estado do acompanhamento atualizados</string>
     <string name="paste_or_share_ticket_first">Cole ou partilhe primeiro um SMS de bilhete da CP</string>

@@ -183,14 +183,55 @@ class WearJourneyTest {
         assertEquals(removed, WearProtocol.decode(WearProtocol.encode(removed), id))
     }
 
-    @Test fun terminalAlertEndsOngoingTrackingWithoutLosingTripDetails() {
+    @Test fun terminalAlertUsesTripDetailsWithoutKeepingThemInTheWatchCache() {
         for (phase in listOf(PassengerPhase.ARRIVED, PassengerPhase.CANCELLED)) {
             val terminal = update(now + 1, phase = phase).copy(lifecycle = WearLifecycle.ENDED)
             val result = reduceWatchUpdate(WatchEntry(update()), terminal, now + 1, true)!!
             assertEquals(WearLifecycle.ENDED, result.entry.update.lifecycle)
-            assertNotNull(result.entry.update.journey)
+            assertNull(result.entry.update.journey)
+            assertNull(result.entry.update.alert)
             assertEquals(phase, result.alert!!.phase)
+            assertEquals(terminal.journey, result.notificationEntry.update.journey)
+            assertEquals(terminal.alert!!.id, result.entry.handledAlertId)
         }
+    }
+
+    @Test fun existingCacheCleanupPurgesAllFinishedJourneysAndPreservesActiveTracking() {
+        val active = WatchEntry(update(), dismissedSessionId = "session-1", handledAlertId = "handled")
+        assertEquals(active, active.withoutFinishedJourney())
+        for (phase in listOf(PassengerPhase.ARRIVED, PassengerPhase.CANCELLED, PassengerPhase.STOPPED)) {
+            val cached = active.copy(update = update(phase = phase).copy(lifecycle = WearLifecycle.ENDED))
+            val cleaned = cached.withoutFinishedJourney()
+            val encoded = WearProtocol.json.encodeToString(WatchEntry.serializer(), cleaned)
+            val restored = WearProtocol.json.decodeFromString<WatchEntry>(encoded)
+            assertNull(restored.update.journey)
+            assertNull(restored.update.alert)
+            assertFalse(encoded.contains("Aveiro"))
+            assertFalse(encoded.contains("32A"))
+            assertEquals(cached.update.revision, restored.update.revision)
+            assertEquals(cached.update.sessionId, restored.update.sessionId)
+            assertEquals(cached.dismissedSessionId, restored.dismissedSessionId)
+            assertEquals(cached.handledAlertId, restored.handledAlertId)
+        }
+    }
+
+    @Test fun completedJourneyDoesNotReappearOrReplayArrivalAfterReconnectOrRestart() {
+        val active = WatchEntry(update(phase = PassengerPhase.APPROACHING_DESTINATION))
+        val ended = update(now + 2, phase = PassengerPhase.ARRIVED).copy(lifecycle = WearLifecycle.ENDED)
+        val result = reduceWatchUpdate(active, ended, now + 2, true)!!
+        assertNotNull(result.alert)
+        val restored = WearProtocol.json.decodeFromString<WatchEntry>(
+            WearProtocol.json.encodeToString(WatchEntry.serializer(), result.entry))
+        assertNull(reduceWatchUpdate(restored, update(now + 1), now + 3, true))
+        assertNull(reduceWatchUpdate(restored, ended, now + 3, false))
+        val reconnect = reduceWatchUpdate(restored, ended.copy(revision = now + 4), now + 4, false)!!
+        assertNull(reconnect.entry.update.journey)
+        assertNull(reconnect.alert)
+
+        val restarted = reduceWatchUpdate(reconnect.entry, update(now + 5, session = "session-2"), now + 5, true)!!
+        assertNotNull(restarted.entry.update.journey)
+        assertFalse(restarted.entry.dismissed)
+        assertNotNull(restarted.alert)
     }
 
     @Test fun concurrentJourneysKeepTheirOwnEventAndDismissalState() {

@@ -932,5 +932,7 @@ internal fun timeLabel(epochMillis: Long, stationCode: String): String =
         Instant.ofEpochMilli(epochMillis).atZone(StationTimeZoneResolver.resolve(stationCode)),
     )
 
+private val combiningMarks = Regex("\\p{M}+")
+
 internal fun String.removeAccents(): String = java.text.Normalizer.normalize(this, java.text.Normalizer.Form.NFD)
-    .replace(Regex("\\p{M}+"), "")
+    .replace(combiningMarks, "")

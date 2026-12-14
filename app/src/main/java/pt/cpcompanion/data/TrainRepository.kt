@@ -2,13 +2,15 @@ package pt.cpcompanion.data
 
 import android.content.Context
 import android.util.AtomicFile
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.time.LocalDate
+import java.io.InputStream
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalTime
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -27,19 +29,20 @@ import pt.cpcompanion.network.CpApiClient
 
 class TrainRepository(context: Context, private val api: CpApiClient) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val cacheDir = File(context.filesDir, "catalog-cache").apply { mkdirs() }
+    private val cacheDir = File(context.filesDir, "catalog-cache")
     private val stationsFile = File(cacheDir, "stations-v2.json")
     private val trainsFile = File(cacheDir, "trains-v2.json")
-    private val cacheWriteMutex = Mutex()
 
     suspend fun cachedStations(): List<Station> = readList(stationsFile, Station.serializer())
     suspend fun cachedTrains(): List<TrainServiceEntry> = readList(trainsFile, TrainServiceEntry.serializer())
 
-    fun catalogCacheIsStale(): Boolean = listOf(stationsFile, trainsFile).any { file ->
-        !file.exists() || System.currentTimeMillis() - file.lastModified() > CATALOG_DISK_MAX_AGE_MS
+    suspend fun catalogCacheIsStale(): Boolean = withContext(Dispatchers.IO) {
+        listOf(stationsFile, trainsFile).any { file ->
+            !file.exists() || System.currentTimeMillis() - file.lastModified() > CATALOG_DISK_MAX_AGE_MS
+        }
     }
 
-    suspend fun refreshStations(forceRefresh: Boolean = true): List<Station> {
+    suspend fun refreshStations(forceRefresh: Boolean = true): List<Station> = withContext(Dispatchers.Default) {
         val result = api.stations(forceRefresh).map { dto ->
             Station(
                 code = dto.code,
@@ -52,10 +55,10 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
             )
         }.distinctBy { it.code }.sortedBy { it.name.lowercase() }
         writeList(stationsFile, result, Station.serializer())
-        return result
+        result
     }
 
-    suspend fun refreshTrains(forceRefresh: Boolean = true): List<TrainServiceEntry> {
+    suspend fun refreshTrains(forceRefresh: Boolean = true): List<TrainServiceEntry> = withContext(Dispatchers.Default) {
         val result = api.trains(forceRefresh).map { dto ->
             val number = dto.trainNumber.toString()
             val origin = dto.trainOrigin?.let { ref -> ref.code?.let { StationRef(it, ref.designation.orEmpty()) } }
@@ -71,7 +74,7 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
             )
         }.distinctBy { it.key }.sortedWith(compareBy({ it.trainNumber.toLongOrNull() ?: Long.MAX_VALUE }, { it.key }))
         writeList(trainsFile, result, TrainServiceEntry.serializer())
-        return result
+        result
     }
 
     suspend fun trip(trainNumber: String, date: LocalDate, forceRefresh: Boolean = false): TrainTrip {
@@ -117,36 +120,38 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
         departures: Boolean,
         start: LocalTime,
         forceRefresh: Boolean = false,
-    ): List<StationBoardEntry> = api.stationBoard(
-        stationCode = stationCode,
-        date = date,
-        view = if (departures) "DEPARTURES" else "ARRIVALS",
-        start = start,
-        forceRefresh = forceRefresh,
-    ).stationStops.map { item ->
-        StationBoardEntry(
-            trainNumber = item.trainNumber.toString(),
-            serviceDate = resolveBoardServiceDate(
-                requestDate = date,
-                requestStart = start,
-                eventTime = if (departures) {
-                    item.departureTime ?: item.etd ?: item.arrivalTime ?: item.eta
-                } else {
-                    item.arrivalTime ?: item.eta ?: item.departureTime ?: item.etd
-                },
-            ).toString(),
-            serviceCode = item.trainService?.code,
-            serviceName = item.trainService?.designation,
-            origin = item.trainOrigin?.let { ref -> ref.code?.let { StationRef(it, ref.designation.orEmpty()) } },
-            destination = item.trainDestination?.let { ref -> ref.code?.let { StationRef(it, ref.designation.orEmpty()) } },
-            scheduledArrival = item.arrivalTime,
-            scheduledDeparture = item.departureTime,
-            expectedArrival = item.eta,
-            expectedDeparture = item.etd,
-            platform = item.platform,
-            delayMinutes = item.delay,
-            isCancelled = item.supression != null,
-        )
+    ): List<StationBoardEntry> = withContext(Dispatchers.Default) {
+        api.stationBoard(
+            stationCode = stationCode,
+            date = date,
+            view = if (departures) "DEPARTURES" else "ARRIVALS",
+            start = start,
+            forceRefresh = forceRefresh,
+        ).stationStops.map { item ->
+            StationBoardEntry(
+                trainNumber = item.trainNumber.toString(),
+                serviceDate = resolveBoardServiceDate(
+                    requestDate = date,
+                    requestStart = start,
+                    eventTime = if (departures) {
+                        item.departureTime ?: item.etd ?: item.arrivalTime ?: item.eta
+                    } else {
+                        item.arrivalTime ?: item.eta ?: item.departureTime ?: item.etd
+                    },
+                ).toString(),
+                serviceCode = item.trainService?.code,
+                serviceName = item.trainService?.designation,
+                origin = item.trainOrigin?.let { ref -> ref.code?.let { StationRef(it, ref.designation.orEmpty()) } },
+                destination = item.trainDestination?.let { ref -> ref.code?.let { StationRef(it, ref.designation.orEmpty()) } },
+                scheduledArrival = item.arrivalTime,
+                scheduledDeparture = item.departureTime,
+                expectedArrival = item.eta,
+                expectedDeparture = item.etd,
+                platform = item.platform,
+                delayMinutes = item.delay,
+                isCancelled = item.supression != null,
+            )
+        }
     }
 
     suspend fun stationDetails(stationCode: String, forceRefresh: Boolean = false): StationDetails {
@@ -165,11 +170,16 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
 
 
     private suspend fun <T> readList(file: File, serializer: KSerializer<T>): List<T> = withContext(Dispatchers.IO) {
+        // AtomicFile requires mutually exclusive access, including during corruption recovery.
+        synchronized(file) { readLocked(file, serializer) }
+    }
+
+    private fun <T> readLocked(file: File, serializer: KSerializer<T>): List<T> {
         val atomicFile = AtomicFile(file)
-        if (!file.exists() && !File("${file.path}.bak").exists()) return@withContext emptyList()
-        runCatching {
-            atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { reader ->
-                json.decodeFromString(ListSerializer(serializer), reader.readText())
+        if (!file.exists() && !File("${file.path}.bak").exists()) return emptyList()
+        return runCatching {
+            atomicFile.openRead().use { input ->
+                json.decodeFromString(ListSerializer(serializer), readCatalog(input))
             }
         }
             .getOrElse {
@@ -190,14 +200,13 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
 
     private suspend fun <T> writeList(file: File, value: List<T>, serializer: KSerializer<T>) =
         withContext(Dispatchers.IO) {
-            cacheWriteMutex.withLock {
+            val compressed = compressCatalog(json.encodeToString(ListSerializer(serializer), value))
+            synchronized(file) {
+                cacheDir.mkdirs()
                 val atomicFile = AtomicFile(file)
                 val output = atomicFile.startWrite()
                 try {
-                    output.write(
-                        json.encodeToString(ListSerializer(serializer), value)
-                            .toByteArray(Charsets.UTF_8),
-                    )
+                    compressed.writeTo(output)
                     output.flush()
                     // AtomicFile.finishWrite() also syncs before replacing the previous file.
                     atomicFile.finishWrite(output)
@@ -213,6 +222,20 @@ class TrainRepository(context: Context, private val api: CpApiClient) {
     }
 }
 
+
+internal fun compressCatalog(json: String): ByteArrayOutputStream = ByteArrayOutputStream().also { bytes ->
+    GZIPOutputStream(bytes).bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+}
+
+/** Existing installations can keep using their offline JSON until the next successful refresh. */
+internal fun readCatalog(input: InputStream): String {
+    val buffered = input.buffered()
+    buffered.mark(2)
+    val compressed = buffered.read() == 0x1f && buffered.read() == 0x8b
+    buffered.reset()
+    val content = if (compressed) GZIPInputStream(buffered) else buffered
+    return content.bufferedReader(Charsets.UTF_8).use { it.readText() }
+}
 
 internal fun resolveBoardServiceDate(
     requestDate: LocalDate,
