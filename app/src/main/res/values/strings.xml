@@ -185,6 +185,8 @@
     <string name="notification_tracking_train">Tracking train %1$s</string>
     <string name="notification_arrived">Arrived at %1$s</string>
     <string name="notification_tracking_stopped">Tracking stopped</string>
+    <string name="tracking_outage_timeout">Tracking stopped after 20 minutes without live data.</string>
+    <string name="tracking_arrival_timeout">Tracking stopped because the train’s arrival could not be confirmed.</string>
     <string name="notification_sms_imported">CP ticket imported</string>
     <string name="notification_sms_imported_body">Automatic tracking is scheduled from one hour before departure.</string>
     <string name="exact_alarm_allowed">Exact alarms are allowed. Automatic tracking can start at the intended T-60 time.</string>

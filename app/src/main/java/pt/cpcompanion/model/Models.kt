@@ -278,6 +278,11 @@ data class TrackingSnapshot(
     val eventTimeZoneId: String = "Europe/Lisbon",
     /** Updated by the running service and used for diagnostics/recovery decisions. */
     val serviceHeartbeatEpochMillis: Long = lastAttemptEpochMillis,
+    /** Persist the original observations so polling and process restarts cannot renew them. */
+    val delayObservedAtEpochMillis: Long? = null,
+    val unavailableSinceEpochMillis: Long? = null,
+    val trackingDeadlineEpochMillis: Long? = null,
+    val trackingLimitEpochMillis: Long? = null,
     /** In-memory timetable for an open trip screen. Keep recovery checkpoints small. */
     @Transient val liveTrip: TrainTrip? = null,
 )

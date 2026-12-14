@@ -186,6 +186,8 @@
     <string name="notification_tracking_train">A acompanhar o comboio %1$s</string>
     <string name="notification_arrived">Chegada a %1$s</string>
     <string name="notification_tracking_stopped">Acompanhamento parado</string>
+    <string name="tracking_outage_timeout">O acompanhamento terminou após 20 minutos sem dados em tempo real.</string>
+    <string name="tracking_arrival_timeout">O acompanhamento terminou porque não foi possível confirmar a chegada do comboio.</string>
     <string name="notification_sms_imported">Bilhete da CP importado</string>
     <string name="notification_sms_imported_body">O acompanhamento automático está agendado a partir de uma hora antes da partida.</string>
     <string name="exact_alarm_allowed">Os alarmes exatos estão permitidos. O acompanhamento automático pode começar à hora T-60 prevista.</string>

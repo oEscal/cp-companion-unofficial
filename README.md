@@ -29,6 +29,8 @@ During the journey, the notification continues to show delays and the time remai
 - Wear OS 3+ companion with live tracking, journey alerts, large carriage/seat details, and visual station progress.
 - Local encrypted ticket storage, English and Portuguese UI, and light/dark/system themes.
 
+Live tracking checks every 10 seconds near boarding and arrival and up to once a minute farther away. If CP cannot confirm arrival, tracking slows down and stops one hour after the later of the scheduled arrival and the latest known delayed arrival, with a six-hour limit beyond the scheduled arrival. If no arrival time is available, the six hours start at departure or, if that is unknown, the first tracking attempt. After 20 continuous minutes without fresh data, tracking also stops. These limits survive restarts and never trigger an arrival alert.
+
 For a PDF ticket, open **Tickets > Choose PDF**, or open/share a PDF with CP Companion from your file manager. Check the prefilled train, date, stations, times, reference, carriage, and seat. For return tickets, use **Next journey** to review the other direction, then **Confirm and save** to save all journeys. Cancelling discards the entire import. Unfinished edits and review progress survive Android process recreation through encrypted saved state. Matching SMS/PDF imports reuse the same ticket and retain tracking preferences. PDF processing stays on the device; original text-based CP PDFs are supported (up to 10 MB and 20 pages), including services without assigned seats. Scans and password-protected PDFs are not supported.
 
 ## Wear OS companion

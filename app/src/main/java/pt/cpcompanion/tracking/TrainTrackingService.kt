@@ -14,11 +14,11 @@ import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,7 +95,9 @@ class TrainTrackingService : Service() {
     }
 
     /** Start or recover one independently tracked passenger journey. */
+    @Synchronized
     private fun startRequestedTicket(ticketId: String): Boolean {
+        if (container.stores.ticket(ticketId)?.automaticTrackingEnabled == false) return false
         if (!container.stores.claimActiveTicket(ticketId)) return false
         container.stores.updateAutomation(
             ticketId,
@@ -168,38 +170,33 @@ class TrainTrackingService : Service() {
 
     private fun startLoop(ticketId: String) {
         trackingJobs.remove(ticketId)?.cancel()
-        trackingJobs[ticketId] = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             container.stores.awaitReady()
-            var failures = 0
-            var firstFailureAt: Long? = null
             while (isActive) {
-                var ticket = container.stores.ticket(ticketId) ?: run {
+                val ticket = container.stores.ticket(ticketId)
+                if (ticket == null || !ticket.automaticTrackingEnabled) {
                     stopTracking(ticketId, userInitiated = false)
                     return@launch
                 }
-                if (!ticket.automaticTrackingEnabled) {
-                    stopTracking(ticketId, userInitiated = false)
-                    return@launch
+                val previous = container.stores.tracking(ticketId)?.let { TrackingPolicy.restore(ticket, it) }
+                if (previous != null) {
+                    val now = System.currentTimeMillis()
+                    TrackingPolicy.stopReason(previous, now)?.let {
+                        failSession(ticketId, previous, getString(it))
+                        return@launch
+                    }
+                    // A sticky restart must respect an outstanding CP cooldown too.
+                    val retryAt = previous.retryAtEpochMillis
+                    if (previous.dataStale && retryAt != null && retryAt > now) {
+                        delayWithHeartbeat(ticketId, minOf(retryAt, TrackingPolicy.stopAt(previous)))
+                        continue
+                    }
                 }
-                try {
-                    ticket = resolveStationsIfNeeded(ticket) ?: continue
-                    val previous = container.stores.tracking(ticketId)
-
-                    val previousPhase = previous?.phase
-
-                    val trip = container.repository.trip(
-                        ticket.trainNumber,
-                        LocalDate.parse(ticket.serviceDate),
-                    )
-
-                    val resolved = container.resolver.resolve(
-                        ticket = ticket,
-                        trip = trip,
-                        previousSnapshot = previous,
-                    )
-                    var snapshot = if (trip.dataStale && previous != null) {
-                        failures = maxOf(failures + 1, previous.consecutiveFailures + 1)
-                        if (firstFailureAt == null) firstFailureAt = System.currentTimeMillis()
+                val failures = (previous?.consecutiveFailures ?: 0) + 1
+                val current = try {
+                    val resolvedTicket = resolveStationsIfNeeded(ticket) ?: continue
+                    val trip = container.repository.trip(ticket.trainNumber, LocalDate.parse(ticket.serviceDate))
+                    val resolved = if (trip.dataStale && previous != null) {
                         container.resolver.unavailable(
                             previous = previous,
                             failures = failures,
@@ -210,77 +207,61 @@ class TrainTrackingService : Service() {
                             retryAtEpochMillis = trip.cooldownUntilEpochMillis,
                         )
                     } else {
-                        resolved
+                        container.resolver.resolve(resolvedTicket, trip, previousSnapshot = previous)
                     }
-                    if (snapshot.dataStale) {
-                        val staleAge = System.currentTimeMillis() - snapshot.lastSuccessfulFetchEpochMillis
-                        if (staleAge >= MAX_STALE_PERIOD_MS) {
-                            snapshot = snapshot.copy(
-                                message = "Live data has been unavailable for ${staleAge / 60_000L} minutes; displayed times may be outdated",
-                                serviceHeartbeatEpochMillis = System.currentTimeMillis(),
-                            )
-                        }
-                    }
-                    container.stores.saveTracking(snapshot.copy(liveTrip = trip))
-                    container.wearSync.update(snapshot, trip)
-                    TrackingSessionRegistry.heartbeat(ticketId)
-                    if (!updateNotification(snapshot)) {
-                        blockForNotificationPermission()
-                        return@launch
-                    }
-                    if (!snapshot.dataStale) {
-                        failures = 0
-                        firstFailureAt = null
-                        if (snapshot.phase.isImportantAlertPhase() && snapshot.phase != previousPhase) {
-                            try {
-                                container.notifications.postImportantAlert(snapshot)
-                            } catch (_: SecurityException) {
-                                blockForNotificationPermission()
-                                return@launch
-                            }
-                        }
-                    }
-                    if (!snapshot.dataStale && snapshot.phase in setOf(PassengerPhase.ARRIVED, PassengerPhase.CANCELLED)) {
-                        delay(3_000)
-                        finishSession(snapshot)
-                        return@launch
-                    }
-                    val staleDelay = snapshot.retryAtEpochMillis
-                        ?.minus(System.currentTimeMillis())
-                        ?.coerceAtLeast(5_000L)
-                    delayWithHeartbeat(ticketId, staleDelay ?: successInterval(snapshot))
+                    resolved.copy(liveTrip = trip)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Throwable) {
-                    failures += 1
-                    val failureStartedAt = firstFailureAt ?: System.currentTimeMillis().also { firstFailureAt = it }
                     val classified = classify(error)
-                    val previous = container.stores.tracking(ticketId) ?: placeholder(ticketId)
                     val unavailable = container.resolver.unavailable(
-                        previous = previous,
+                        previous = previous ?: placeholder(ticketId),
                         failures = failures,
                         category = classified.category,
                         message = classified.userMessage,
                         retryAtEpochMillis = classified.retryAtEpochMillis,
                     )
-                    container.stores.saveTracking(unavailable)
-                    container.wearSync.update(unavailable)
-                    TrackingSessionRegistry.heartbeat(ticketId)
-                    if (!updateNotification(unavailable)) {
-                        blockForNotificationPermission()
-                        return@launch
-                    }
-
-                    val staleTooLong =
-                        System.currentTimeMillis() - failureStartedAt >= MAX_STALE_PERIOD_MS
-                    if (!classified.transient || staleTooLong) {
+                    if (!classified.transient) {
                         failSession(ticketId, unavailable, classified.userMessage)
                         return@launch
                     }
-                    delayWithHeartbeat(ticketId, classified.retryDelayMillis ?: retryDelay(failures))
+                    unavailable
                 }
+                if (!isActive) return@launch
+                val snapshot = TrackingPolicy.checkpoint(ticket, previous, current)
+                val terminal = !snapshot.dataStale &&
+                    (snapshot.phase == PassengerPhase.ARRIVED || snapshot.phase == PassengerPhase.CANCELLED)
+                if (!terminal) {
+                    TrackingPolicy.stopReason(snapshot, System.currentTimeMillis())?.let {
+                        failSession(ticketId, snapshot, getString(it))
+                        return@launch
+                    }
+                }
+                container.stores.saveTracking(snapshot)
+                container.wearSync.update(snapshot, snapshot.liveTrip)
+                TrackingSessionRegistry.heartbeat(ticketId)
+                if (!updateNotification(snapshot)) {
+                    blockForNotificationPermission()
+                    return@launch
+                }
+                if (!snapshot.dataStale && snapshot.phase.isImportantAlertPhase() && snapshot.phase != previous?.phase) {
+                    try {
+                        container.notifications.postImportantAlert(snapshot)
+                    } catch (_: SecurityException) {
+                        blockForNotificationPermission()
+                        return@launch
+                    }
+                }
+                if (terminal) {
+                    delay(3_000)
+                    finishSession(snapshot)
+                    return@launch
+                }
+                delayWithHeartbeat(ticketId, TrackingPolicy.nextCheckAt(snapshot, System.currentTimeMillis()))
             }
         }
+        trackingJobs[ticketId] = job
+        job.start()
     }
 
     private suspend fun resolveStationsIfNeeded(ticket: Ticket): Ticket? {
@@ -482,11 +463,7 @@ class TrainTrackingService : Service() {
     private fun failSession(ticketId: String, snapshot: TrackingSnapshot, message: String) {
         TicketActivationScheduler.cancel(this, ticketId)
         container.stores.updateTicket(ticketId) { ticket ->
-            ticket.copy(
-                automaticTrackingEnabled = false,
-                automationState = TicketAutomationState.FAILED,
-                automationMessage = "$message. Re-enable automatic tracking to retry.",
-            )
+            TrackingPolicy.failedTicket(ticket, message)
         }
         updateNotification(
             snapshot.copy(
@@ -525,6 +502,7 @@ class TrainTrackingService : Service() {
                 updateNotification(
                     current.copy(
                         phase = PassengerPhase.STOPPED,
+                        message = null,
                         lastAttemptEpochMillis = System.currentTimeMillis(),
                         updatedAtEpochMillis = current.lastSuccessfulFetchEpochMillis,
                     ),
@@ -612,35 +590,12 @@ class TrainTrackingService : Service() {
         )
     }
 
-    private suspend fun delayWithHeartbeat(ticketId: String, durationMillis: Long) {
-        var remaining = durationMillis.coerceAtLeast(0L)
-        while (remaining > 0L) {
-            val step = minOf(remaining, HEARTBEAT_INTERVAL_MS)
-            delay(step)
-            remaining -= step
+    private suspend fun delayWithHeartbeat(ticketId: String, untilEpochMillis: Long) {
+        while (true) {
+            val remaining = untilEpochMillis - System.currentTimeMillis()
+            if (remaining <= 0L) return
+            delay(minOf(remaining, HEARTBEAT_INTERVAL_MS))
             TrackingSessionRegistry.heartbeat(ticketId)
-        }
-    }
-
-    private fun successInterval(snapshot: TrackingSnapshot): Long {
-        val now = System.currentTimeMillis()
-        return when (snapshot.phase) {
-            PassengerPhase.PRE_TRIP -> {
-                val until = snapshot.expectedOriginEpochMillis?.minus(now) ?: Long.MAX_VALUE
-                when {
-                    until > Duration.ofMinutes(30).toMillis() -> 60_000L
-                    until > Duration.ofMinutes(10).toMillis() -> 30_000L
-                    else -> 15_000L
-                }
-            }
-            PassengerPhase.APPROACHING_ORIGIN -> 15_000L
-            PassengerPhase.BOARDING_SOON -> 10_000L
-            PassengerPhase.ON_BOARD -> {
-                val remaining = snapshot.expectedDestinationEpochMillis?.minus(now) ?: 0L
-                if (remaining > Duration.ofMinutes(10).toMillis() && (snapshot.delayMinutes ?: 0) == 0) 25_000L else 12_000L
-            }
-            PassengerPhase.APPROACHING_DESTINATION -> 10_000L
-            else -> 30_000L
         }
     }
 
@@ -649,7 +604,6 @@ class TrainTrackingService : Service() {
             true,
             TrackingFailureCategory.RATE_LIMITED,
             "Rate limited; retrying at ${formatTime(error.retryAtEpochMillis)}",
-            (error.retryAtEpochMillis - System.currentTimeMillis()).coerceAtLeast(5_000L),
             error.retryAtEpochMillis,
         )
         is ApiHttpException -> when {
@@ -657,7 +611,6 @@ class TrainTrackingService : Service() {
                 true,
                 TrackingFailureCategory.RATE_LIMITED,
                 error.message ?: "CP rate limited live updates",
-                error.retryAfterEpochMillis?.minus(System.currentTimeMillis())?.coerceAtLeast(5_000L),
                 error.retryAfterEpochMillis,
             )
             error.statusCode == 404 -> ClassifiedFailure(
@@ -698,14 +651,6 @@ class TrainTrackingService : Service() {
         else -> ClassifiedFailure(true, TrackingFailureCategory.UNKNOWN_TRANSIENT, error.message ?: "Live update failed")
     }
 
-    private fun retryDelay(failures: Int): Long = when (failures) {
-        1 -> 30_000L
-        2 -> 60_000L
-        3 -> 90_000L
-        4 -> 120_000L
-        else -> 180_000L
-    }
-
     private fun notificationSignature(
         snapshot: TrackingSnapshot,
     ): String = listOf(
@@ -743,7 +688,6 @@ class TrainTrackingService : Service() {
         val transient: Boolean,
         val category: TrackingFailureCategory,
         val userMessage: String,
-        val retryDelayMillis: Long? = null,
         val retryAtEpochMillis: Long? = null,
     )
 
@@ -751,7 +695,6 @@ class TrainTrackingService : Service() {
         const val ACTION_START = "pt.cpcompanion.action.START_TRACKING"
         const val ACTION_STOP = "pt.cpcompanion.action.STOP_TRACKING"
         const val EXTRA_TICKET_ID = "ticket_id"
-        private const val MAX_STALE_PERIOD_MS = 20L * 60L * 1000L
         private const val PROMOTION_RETRY_DELAY_MS = 2_000L
         private const val HEARTBEAT_INTERVAL_MS = 60_000L
 

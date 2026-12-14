@@ -32,7 +32,9 @@ object TicketAutomationReconciler {
             .toList()
 
         tickets.forEach { ticket ->
-            if (ticket.automationState == TicketAutomationState.COMPLETED && ticket.completedAtEpochMillis != null) {
+            if ((!ticket.automaticTrackingEnabled && ticket.automationState == TicketAutomationState.FAILED) ||
+                (ticket.automationState == TicketAutomationState.COMPLETED && ticket.completedAtEpochMillis != null)
+            ) {
                 TicketActivationScheduler.cancel(context, ticket.id)
                 return@forEach
             }

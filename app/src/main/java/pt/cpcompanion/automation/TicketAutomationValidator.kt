@@ -7,7 +7,7 @@ import pt.cpcompanion.domain.TripResolutionException
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketAutomationState
 
-multi/** Resolve and validate without persisting. The caller checks for concurrent ticket changes. */
+/** Resolve and validate without persisting. The caller checks for concurrent ticket changes. */
 object TicketAutomationValidator {
     suspend fun validate(context: Context, source: Ticket): Ticket {
         val container = (context.applicationContext as TrainTrackerApplication).container

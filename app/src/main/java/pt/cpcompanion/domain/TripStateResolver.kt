@@ -33,21 +33,19 @@ class TripStateResolver {
         if (ticket.trainNumber != trip.trainNumber) {
             throw TripResolutionException("Ticket and trip train numbers do not match")
         }
-        val previousDelayAgeMillis = previousSnapshot
+        val previousDelayAt = previousSnapshot
             ?.takeIf {
                 it.ticketId == ticket.id &&
                     it.trainNumber == ticket.trainNumber &&
                     it.serviceDate == ticket.serviceDate
             }
-            ?.let {
-                now.toEpochMilli() - it.lastSuccessfulFetchEpochMillis
-            }
+            ?.let { it.delayObservedAtEpochMillis ?: it.lastSuccessfulFetchEpochMillis }
 
         val retainedDelayMinutes = previousSnapshot
             ?.delayMinutes
             ?.takeIf {
-                previousDelayAgeMillis != null &&
-                    previousDelayAgeMillis in 0L..RETAINED_DELAY_MAX_AGE.toMillis()
+                previousDelayAt != null &&
+                    now.toEpochMilli() - previousDelayAt in 0L..RETAINED_DELAY_MAX_AGE.toMillis()
             }
 
         val resolved = resolveStops(
@@ -94,11 +92,11 @@ class TripStateResolver {
         val destinationPassed = lastReportedIndex != null && lastReportedIndex >= destinationIndex
         val destinationTimeSource = destination.arrivalSource.ifUnknown(destination.departureSource)
         val reliableExpectedArrivalPassed = !trip.dataStale &&
-            destinationTimeSource in setOf(
-                ExpectedTimeSource.OBSERVED,
-                ExpectedTimeSource.CALCULATED_FROM_STOP_DELAY,
-                ExpectedTimeSource.CALCULATED_FROM_TRAIN_DELAY,
-            ) && destinationExpected?.let {
+            when (destinationTimeSource) {
+                ExpectedTimeSource.OBSERVED, ExpectedTimeSource.CALCULATED_FROM_STOP_DELAY -> true
+                ExpectedTimeSource.CALCULATED_FROM_TRAIN_DELAY -> trip.overallDelayMinutes != null
+                else -> false
+            } && destinationExpected?.let {
                 now.isAfter(it.toInstant().plus(ARRIVAL_TIME_FALLBACK_GRACE))
             } == true
         val passengerHasDeparted = currentIndex >= originIndex ||
@@ -111,6 +109,7 @@ class TripStateResolver {
                 originBoardingExpected?.let { now.isBefore(it.toInstant()) } == true)
 
         val phase = when {
+            trip.dataStale && (cancelled || statusArrived || destinationPassed) -> PassengerPhase.DATA_UNAVAILABLE
             cancelled -> PassengerPhase.CANCELLED
             statusArrived || destinationPassed || reliableExpectedArrivalPassed -> PassengerPhase.ARRIVED
             boardingSoon -> PassengerPhase.BOARDING_SOON
@@ -134,18 +133,14 @@ class TripStateResolver {
             else -> EventTime(null, null, ExpectedTimeSource.UNKNOWN)
         }
 
-        val delay = when (phase) {
+        val reportedDelay = when (phase) {
             PassengerPhase.PRE_TRIP,
             PassengerPhase.APPROACHING_ORIGIN,
             PassengerPhase.BOARDING_SOON ->
-                origin.source.delayMinutes
-                    ?: trip.overallDelayMinutes
-                    ?: retainedDelayMinutes
+                origin.source.delayMinutes ?: trip.overallDelayMinutes
 
             else ->
-                destination.source.delayMinutes
-                    ?: trip.overallDelayMinutes
-                    ?: retainedDelayMinutes
+                destination.source.delayMinutes ?: trip.overallDelayMinutes
         }
         val waitingForBoarding = phase in setOf(
             PassengerPhase.PRE_TRIP,
@@ -216,7 +211,12 @@ class TripStateResolver {
             expectedOriginArrivalEpochMillis = originEventExpected?.toInstant()?.toEpochMilli(),
             scheduledDestinationEpochMillis = destinationScheduled?.toInstant()?.toEpochMilli(),
             expectedDestinationEpochMillis = destinationExpected?.toInstant()?.toEpochMilli(),
-            delayMinutes = delay,
+            delayMinutes = reportedDelay ?: retainedDelayMinutes,
+            delayObservedAtEpochMillis = when {
+                reportedDelay != null -> trip.fetchedAtEpochMillis
+                retainedDelayMinutes != null -> previousDelayAt
+                else -> null
+            },
             platform = when (phase) {
                 PassengerPhase.PRE_TRIP,
                 PassengerPhase.APPROACHING_ORIGIN,
@@ -231,7 +231,7 @@ class TripStateResolver {
             progressMarkers = progressMarkers,
             message = disruptionMessage ?: staleMessage,
             lastSuccessfulFetchEpochMillis = trip.fetchedAtEpochMillis,
-            lastAttemptEpochMillis = if (trip.dataStale) System.currentTimeMillis() else trip.fetchedAtEpochMillis,
+            lastAttemptEpochMillis = if (trip.dataStale) now.toEpochMilli() else trip.fetchedAtEpochMillis,
             updatedAtEpochMillis = trip.fetchedAtEpochMillis,
             consecutiveFailures = 0,
             dataStale = trip.dataStale,
