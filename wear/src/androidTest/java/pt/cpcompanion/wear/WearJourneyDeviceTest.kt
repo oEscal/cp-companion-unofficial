@@ -106,6 +106,28 @@ class WearJourneyDeviceTest {
         }
     }
 
+    @Test fun temporaryFailureKeepsStaticChipUntilTheOriginalExpiryAndRecoversCountdown() {
+        val factory = WearNotifications(context).apply { createChannels() }
+        val base = entry()
+        val journey = base.update.journey!!.copy(phase = PassengerPhase.APPROACHING_ORIGIN,
+            expectedEventEpochMillis = now + 1_800_000, dataStale = true)
+        val failed = base.copy(update = base.update.copy(journey = journey))
+        val notification = factory.buildTracking(failed, now + 60_000)
+        assertEquals(60_000L, notification.timeoutAfter)
+        assertFalse(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue(notification.extras.getString(Notification.EXTRA_TEXT)!!.contains(context.getString(R.string.stale_data)))
+        if (Build.VERSION.SDK_INT >= 37) {
+            assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+            assertEquals(journey.trainNumber, notification.shortCriticalText)
+        } else {
+            assertTrue(SerializationHelper.hasOngoingActivity(notification))
+        }
+        val fresh = journey.copy(dataStale = false, lastSuccessfulFetchEpochMillis = now + 90_000)
+        val recovered = factory.buildTracking(base.copy(update = base.update.copy(journey = fresh)), now + 90_000)
+        assertTrue(recovered.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(WearProtocol.STALE_AFTER_MILLIS, recovered.timeoutAfter)
+    }
+
     @Test fun staleNotificationDoesNotRequestPromotionOrRunCountdown() {
         val factory = WearNotifications(context).apply { createChannels() }
         val notification = factory.buildTracking(entry(), now + WearProtocol.STALE_AFTER_MILLIS)

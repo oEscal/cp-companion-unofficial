@@ -28,6 +28,7 @@
     <string name="stopped">Acompanhamento terminado</string>
     <string name="stale_data">A mostrar os últimos dados conhecidos</string>
     <string name="stale_short">Dados em tempo real indisponíveis</string>
+    <string name="waiting_for_phone">A aguardar dados do telemóvel</string>
     <string name="refresh">Atualizar viagens</string>
     <string name="refreshing">A sincronizar…</string>
     <string name="journey_progress">Progresso da viagem: %1$d%%</string>

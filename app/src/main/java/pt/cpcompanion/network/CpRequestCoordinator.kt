@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import pt.cpcompanion.model.MAX_TRACKING_INTERVAL_MILLIS
 
 data class CoordinatedResponse<T : Any>(
     val value: T,
@@ -153,9 +154,11 @@ class CpRequestCoordinator internal constructor(
             return result.toResponse()
         } catch (error: Throwable) {
             if (error is ApiHttpException && error.statusCode == 429) {
-                val directed = error.retryAfterEpochMillis
-                val fallback = System.currentTimeMillis() + DEFAULT_429_COOLDOWN_MS
-                val jitteredRetry = (directed ?: fallback) + Random.nextLong(1_000L, 5_001L)
+                // Spread retries within the local refresh window. Never shorten CP's Retry-After.
+                val latest = System.currentTimeMillis() + MAX_TRACKING_INTERVAL_MILLIS
+                val jitteredRetry = error.retryAfterEpochMillis?.let { directed ->
+                    maxOf(directed, minOf(latest, directed + Random.nextLong(1_000L, 5_001L)))
+                } ?: (latest - Random.nextLong(0L, 5_001L))
                 val effectiveCooldown = cooldownUntilEpochMillis.updateAndGet { current ->
                     maxOf(current, jitteredRetry)
                 }
@@ -261,7 +264,6 @@ class CpRequestCoordinator internal constructor(
     private companion object {
         const val BUCKET_CAPACITY = 8
         const val TOKENS_PER_SECOND = 0.5 // 30 requests/minute after the initial burst.
-        const val DEFAULT_429_COOLDOWN_MS = 2L * 60L * 1000L
         const val MAX_TRIP_CACHE_ENTRIES = 100
         const val MAX_BOARD_CACHE_ENTRIES = 50
         const val MAX_TOTAL_CACHE_ENTRIES = 180

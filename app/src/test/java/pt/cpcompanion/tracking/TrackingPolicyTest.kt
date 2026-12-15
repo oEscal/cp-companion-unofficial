@@ -58,7 +58,7 @@ class TrackingPolicyTest {
                 now = TrackingPolicy.nextCheckAt(snapshot, now)
             }
             assertEquals(arrival + 60 * minute, now)
-            assertEquals(78, calls)
+            assertEquals(128, calls)
             val reason = requireNotNull(TrackingPolicy.stopReason(requireNotNull(previous), now))
             assertEquals(R.string.tracking_arrival_timeout, reason)
             val ended = TrackingPolicy.failedTicket(ticket, "Arrival unconfirmed")
@@ -74,14 +74,27 @@ class TrackingPolicyTest {
             val now = arrival + minutes * minute
             return TrackingPolicy.pollInterval(resolve(now), now)
         }
-        assertEquals(minute, interval(-115))
+        assertEquals(30_000L, interval(-115))
         assertEquals(10_000L, interval(-64))
-        assertEquals(minute, interval(-50))
+        assertEquals(30_000L, interval(-50))
         assertEquals(30_000L, interval(-20))
         assertEquals(10_000L, interval(-5))
         assertEquals(10_000L, interval(1))
         assertEquals(30_000L, interval(5))
-        assertEquals(minute, interval(15))
+        assertEquals(30_000L, interval(15))
+    }
+
+    @Test
+    fun networkRetriesIncreaseInThirtySecondStepsAndStopAtTwoMinutes() {
+        val start = arrival - 45 * minute
+        val live = TrackingPolicy.checkpoint(ticket, null, resolve(start))
+        assertEquals(start + 30_000L, TrackingPolicy.nextCheckAt(live, start + 5_000L, start))
+        assertEquals(start + 35_000L, TrackingPolicy.nextCheckAt(live, start + 35_000L, start))
+        for ((count, seconds) in listOf(1 to 30, 2 to 60, 3 to 90, 4 to 120, 5 to 120, 25 to 120)) {
+            val error = resolver.unavailable(live, count).copy(lastAttemptEpochMillis = start + 8_000L)
+            val saved = TrackingPolicy.checkpoint(ticket, live, error)
+            assertEquals(start + seconds * 1_000L, TrackingPolicy.nextCheckAt(restart(saved), start + 8_000L, start))
+        }
     }
 
     @Test
@@ -124,6 +137,10 @@ class TrackingPolicyTest {
         assertNull(recovered.unavailableSinceEpochMillis)
         assertNull(TrackingPolicy.stopReason(recovered, arrival + 20 * minute))
         assertEquals(0, recovered.consecutiveFailures)
+        val nextFailure = resolver.unavailable(recovered, recovered.consecutiveFailures + 1)
+            .copy(lastAttemptEpochMillis = arrival + 20 * minute)
+        val restarted = TrackingPolicy.checkpoint(ticket, recovered, nextFailure)
+        assertEquals(arrival + 20 * minute + 30_000L, TrackingPolicy.nextCheckAt(restarted, arrival + 20 * minute))
     }
 
     @Test
@@ -153,7 +170,7 @@ class TrackingPolicyTest {
         val first = TrackingPolicy.checkpoint(unknown, null, snapshot)
         val next = TrackingPolicy.checkpoint(unknown, first, snapshot.copy(lastAttemptEpochMillis = arrival + 300 * minute))
         assertEquals(arrival + 360 * minute, TrackingPolicy.stopAt(next))
-        assertEquals(minute, TrackingPolicy.pollInterval(next, arrival))
+        assertEquals(30_000L, TrackingPolicy.pollInterval(next, arrival))
         assertEquals(arrival + 60 * minute, TrackingPolicy.stopAt(TrackingPolicy.checkpoint(ticket, null, snapshot)))
         val delayed = snapshot.copy(liveTrip = timetable.copy(overallDelayMinutes = 90))
         assertEquals(arrival + 150 * minute, TrackingPolicy.stopAt(TrackingPolicy.checkpoint(ticket, null, delayed)))

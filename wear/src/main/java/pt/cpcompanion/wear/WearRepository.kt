@@ -135,6 +135,18 @@ class WearRepository internal constructor(context: Context, private val cache: E
         }
     }
 
+    /** Try once to recover a missed delivery using the existing expiry job. No CP request. */
+    suspend fun refreshAfterTimeout() {
+        ready.await()
+        val now = System.currentTimeMillis()
+        val missedUpdate = entries.value.values.any { entry ->
+            val journey = entry.update.journey
+            !entry.dismissed && entry.update.lifecycle == WearLifecycle.ACTIVE &&
+                journey != null && !journey.dataStale && journey.isStale(now)
+        }
+        if (missedUpdate) synchronize() else refresh()
+    }
+
     suspend fun synchronize() = withContext(Dispatchers.IO) {
         // Foreground refresh, pull-to-refresh and reconnect can arrive together.
         if (!syncMutex.tryLock()) return@withContext
@@ -185,11 +197,8 @@ class WearRepository internal constructor(context: Context, private val cache: E
     private fun scheduleAging() {
         val now = System.currentTimeMillis()
         _entries.value.forEach { (id, entry) ->
-            val journey = entry.update.journey
-            val deadline = journey?.lastSuccessfulFetchEpochMillis?.plus(WearProtocol.STALE_AFTER_MILLIS)
-            if (entry.update.lifecycle != WearLifecycle.ACTIVE || entry.dismissed || journey == null ||
-                journey.isStale(now) || deadline == null || deadline <= now
-            ) {
+            val deadline = entry.update.journey?.ongoingUntil(now)
+            if (entry.update.lifecycle != WearLifecycle.ACTIVE || entry.dismissed || deadline == null) {
                 if (agingDeadlines.remove(id) != null) WorkManager.getInstance(context).cancelUniqueWork("wear-age-$id")
             } else if (agingDeadlines[id] != deadline) {
                 WorkManager.getInstance(context).enqueueUniqueWork("wear-age-$id", ExistingWorkPolicy.REPLACE,

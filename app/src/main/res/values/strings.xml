@@ -209,7 +209,7 @@
     <string name="manage_access">Manage access</string>
     <string name="enable_detection">Enable detection</string>
     <string name="live_tracking_behavior">Live tracking behavior</string>
-    <string name="live_tracking_behavior_body">A standard silent ongoing notification starts at T-60. Live Update promotion is requested only when departure is imminent or the journey is active. Polling adapts between roughly 10 and 60 seconds and backs off globally after rate limiting.</string>
+    <string name="live_tracking_behavior_body">A standard silent ongoing notification starts at T-60. Live Update promotion is requested only when departure is imminent or the journey is active. Polling adapts between roughly 10 and 30 seconds and backs off globally after rate limiting.</string>
     <string name="no_request_counters">No request counters loaded.</string>
     <string name="notification_access_disclosure">Android notification access can expose notifications from all apps. CP Companion accepts ticket candidates only from your default SMS app, processes them locally, does not upload notification content, and lets you revoke access at any time.</string>
     <plurals name="minutes_remaining">

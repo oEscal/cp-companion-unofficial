@@ -28,6 +28,7 @@
     <string name="stopped">Tracking ended</string>
     <string name="stale_data">Showing last known data</string>
     <string name="stale_short">Live data unavailable</string>
+    <string name="waiting_for_phone">Waiting for phone update</string>
     <string name="refresh">Refresh journeys</string>
     <string name="refreshing">Syncing…</string>
     <string name="journey_progress">Journey progress: %1$d%%</string>

@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import pt.cpcompanion.model.MAX_TRACKING_INTERVAL_MILLIS
 import pt.cpcompanion.wear.shared.WearProtocol
 
 class MainActivity : ComponentActivity() {
@@ -71,8 +73,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
+                    val nextSync = SystemClock.elapsedRealtime() + MAX_TRACKING_INTERVAL_MILLIS
                     repository.synchronize()
-                    delay(60_000)
+                    delay(nextSync - SystemClock.elapsedRealtime())
                 }
             }
         }

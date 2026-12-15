@@ -210,7 +210,7 @@
     <string name="manage_access">Gerir acesso</string>
     <string name="enable_detection">Ativar deteção</string>
     <string name="live_tracking_behavior">Comportamento do acompanhamento em direto</string>
-    <string name="live_tracking_behavior_body">Uma notificação contínua silenciosa começa em T-60. A promoção para atualização em direto só é pedida quando a partida está próxima ou a viagem está ativa. A frequência varia aproximadamente entre 10 e 60 segundos e recua globalmente após limitação de pedidos.</string>
+    <string name="live_tracking_behavior_body">Uma notificação contínua silenciosa começa em T-60. A promoção para atualização em direto só é pedida quando a partida está próxima ou a viagem está ativa. A frequência varia aproximadamente entre 10 e 30 segundos e recua globalmente após limitação de pedidos.</string>
     <string name="no_request_counters">Nenhum contador de pedidos carregado.</string>
     <string name="notification_access_disclosure">O acesso às notificações do Android pode expor notificações de todas as aplicações. O CP Companion aceita candidatos a bilhetes apenas da aplicação de SMS predefinida, processa-os localmente, não envia o conteúdo e permite revogar o acesso em qualquer momento.</string>
     <plurals name="minutes_remaining">

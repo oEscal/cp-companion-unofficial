@@ -76,6 +76,7 @@ class CpRequestCoordinatorTest {
         assertTrue(response.stale)
         assertEquals("cached", response.value)
         assertEquals(coordinator.cooldownUntil(), response.cooldownUntilEpochMillis)
+        assertTrue(checkNotNull(response.cooldownUntilEpochMillis) <= System.currentTimeMillis() + 30_000L)
         assertEquals(1L, coordinator.requestCounters()["trip"])
     }
 

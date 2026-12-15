@@ -11,8 +11,11 @@ import pt.cpcompanion.model.StationRef
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TrainStop
 import pt.cpcompanion.model.TrainTrip
+import pt.cpcompanion.tracking.TrackingPolicy
 import pt.cpcompanion.wear.shared.WearProtocol
+import pt.cpcompanion.wear.shared.WearUpdate
 import pt.cpcompanion.wear.shared.nextWearUpdate
+import pt.cpcompanion.wear.shared.shouldPublishWearUpdate
 
 class WearJourneyMapperTest {
     private val date = LocalDate.of(2026, 12, 4)
@@ -52,6 +55,35 @@ class WearJourneyMapperTest {
         assertEquals("24·107", StatusChipFormatter.format(snapshot, departure + 180_000))
         assertFalse(watch.showsSeat(departure + 180_001))
         assertNotEquals("24·107", StatusChipFormatter.format(snapshot, departure + 180_001))
+    }
+
+    @Test fun adaptivePollingKeepsWatchFreshThroughTheTenMinuteTransition() {
+        val source = ticket.copy(originStationCode = "a")
+        val departure = Instant.parse("2026-12-04T09:30:00Z").toEpochMilli()
+        val resolver = TripStateResolver()
+        var sent: WearUpdate? = null
+        var now = departure - 59 * 60_000
+        var count = 0
+        while (now < departure) {
+            val response = trip.copy(fetchedAtEpochMillis = now)
+            val snapshot = resolver.resolve(source, response, Instant.ofEpochMilli(now))
+            val journey = snapshot.toWearJourney(response, sent?.journey)
+            // Vary send latency and replay a cached result just before the next CP poll.
+            val publishAt = now + if (count++ % 2 == 0) 1_000 else 100
+            val next = nextWearUpdate(sent, source.id, journey, true, publishAt, "session")
+            val interval = TrackingPolicy.pollInterval(snapshot, now)
+            assertTrue(interval <= 30_000L)
+            if (shouldPublishWearUpdate(sent, next, nextPollAt = publishAt + interval)) sent = next
+            val published = requireNotNull(sent)
+            val fetchedAt = requireNotNull(published.journey).lastSuccessfulFetchEpochMillis
+            assertTrue(now + interval - fetchedAt <= 30_000L)
+            if (interval == 30_000L) {
+                assertEquals(now, fetchedAt)
+                sent = published.copy(revision = now + 29_000)
+            }
+            now += interval
+        }
+        assertEquals(PassengerPhase.BOARDING_SOON, sent?.journey?.phase)
     }
 
     @Test fun failuresKeepCallingPointsAndDoNotMultiplyMessages() {

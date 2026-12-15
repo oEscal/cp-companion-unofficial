@@ -193,6 +193,7 @@ class TrainTrackingService : Service() {
                     }
                 }
                 val failures = (previous?.consecutiveFailures ?: 0) + 1
+                val attemptStartedAt = System.currentTimeMillis()
                 val current = try {
                     val resolvedTicket = resolveStationsIfNeeded(ticket) ?: continue
                     val trip = container.repository.trip(ticket.trainNumber, LocalDate.parse(ticket.serviceDate))
@@ -257,7 +258,7 @@ class TrainTrackingService : Service() {
                     finishSession(snapshot)
                     return@launch
                 }
-                delayWithHeartbeat(ticketId, TrackingPolicy.nextCheckAt(snapshot, System.currentTimeMillis()))
+                delayWithHeartbeat(ticketId, TrackingPolicy.nextCheckAt(snapshot, System.currentTimeMillis(), attemptStartedAt))
             }
         }
         trackingJobs[ticketId] = job
@@ -379,7 +380,7 @@ class TrainTrackingService : Service() {
 
         /*
         * Retry once for each eligible journey phase. This prevents a retry loop
-        * on every 10–60 second CP polling update.
+        * on every 10–30 second CP polling update.
         */
         val retryKey =
             "${snapshot.ticketId}|${snapshot.phase}"

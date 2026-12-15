@@ -2,6 +2,7 @@ package pt.cpcompanion.tracking
 
 import androidx.annotation.StringRes
 import pt.cpcompanion.R
+import pt.cpcompanion.model.MAX_TRACKING_INTERVAL_MILLIS
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketActivationMethod
@@ -13,6 +14,8 @@ internal object TrackingPolicy {
     private const val ARRIVAL_GRACE = 60 * MINUTE
     private const val MAX_EXTENSION = 6 * ARRIVAL_GRACE
     private const val MAX_OUTAGE = 20 * MINUTE
+    private const val RETRY_STEP = 30_000L
+    private const val MAX_RETRY_INTERVAL = 2 * MINUTE
 
     /** A later ETA can extend a session, but even a continuously moving ETA has a fixed limit. */
     fun checkpoint(ticket: Ticket, previous: TrackingSnapshot?, current: TrackingSnapshot): TrackingSnapshot {
@@ -80,22 +83,18 @@ internal object TrackingPolicy {
         completedAtEpochMillis = null,
     )
 
-    fun nextCheckAt(snapshot: TrackingSnapshot, now: Long): Long {
-        val next = if (snapshot.dataStale) {
-            snapshot.retryAtEpochMillis?.coerceAtLeast(now + 5_000L)
-                ?: (now + retryDelay(snapshot.consecutiveFailures))
+    fun nextCheckAt(snapshot: TrackingSnapshot, now: Long, attemptStartedAt: Long = now): Long {
+        // Count request and processing time toward the interval. Never overlap requests
+        // or try to catch up with a burst after a slow response.
+        val interval = if (snapshot.dataStale) {
+            minOf(snapshot.consecutiveFailures.coerceAtLeast(1) * RETRY_STEP, MAX_RETRY_INTERVAL)
         } else {
-            now + pollInterval(snapshot, now)
+            pollInterval(snapshot, now)
         }
+        val cooldown = snapshot.retryAtEpochMillis?.takeIf { snapshot.dataStale }
+        val next = cooldown?.coerceAtLeast(now + 5_000L)
+            ?: (minOf(attemptStartedAt, now) + interval).coerceAtLeast(now)
         return minOf(next, stopAt(snapshot))
-    }
-
-    private fun retryDelay(failures: Int): Long = when (failures) {
-        1 -> 30_000L
-        2 -> 60_000L
-        3 -> 90_000L
-        4 -> 120_000L
-        else -> 180_000L
     }
 
     fun pollInterval(snapshot: TrackingSnapshot, now: Long): Long {
@@ -105,13 +104,7 @@ internal object TrackingPolicy {
                 snapshot.expectedOriginArrivalEpochMillis ?: snapshot.expectedOriginEpochMillis
             PassengerPhase.ON_BOARD -> snapshot.expectedDestinationEpochMillis
             else -> null
-        }?.minus(now) ?: return MINUTE
-        return when {
-            remaining > 30 * MINUTE -> MINUTE
-            remaining > 10 * MINUTE -> 30_000L
-            remaining > -2 * MINUTE -> 10_000L
-            remaining > -10 * MINUTE -> 30_000L
-            else -> MINUTE
-        }
+        }?.minus(now) ?: return MAX_TRACKING_INTERVAL_MILLIS
+        return if (remaining > -2 * MINUTE && remaining <= 10 * MINUTE) 10_000L else MAX_TRACKING_INTERVAL_MILLIS
     }
 }

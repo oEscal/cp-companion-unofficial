@@ -97,7 +97,7 @@ internal fun JourneyStatus(journey: WearJourney, stale: Boolean) {
         Spacer(Modifier.width(6.dp))
         Text(stringResource(phaseLabel(journey.phase)), color = color, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
-    if (stale) Text(stringResource(R.string.stale_short), Modifier.fillMaxWidth(),
+    if (stale) Text(stringResource(if (journey.dataStale) R.string.stale_short else R.string.waiting_for_phone), Modifier.fillMaxWidth(),
         color = TrackAmber, fontSize = 12.sp, textAlign = TextAlign.Center)
 }
 

@@ -20,9 +20,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import pt.cpcompanion.data.AppStores
 import pt.cpcompanion.data.SecureStorage
+import pt.cpcompanion.model.MAX_TRACKING_INTERVAL_MILLIS
 import pt.cpcompanion.model.PassengerPhase
 import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.TrainTrip
+import pt.cpcompanion.tracking.TrackingPolicy
 import pt.cpcompanion.wear.shared.WearLifecycle
 import pt.cpcompanion.wear.shared.WearProtocol
 import pt.cpcompanion.wear.shared.WearUpdate
@@ -38,7 +40,6 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
     private var loaded = false
     private val updates = linkedMapOf<String, WearUpdate>()
     private val lastPublished = mutableMapOf<String, WearUpdate>()
-    private val lastSentAt = mutableMapOf<String, Long>()
     private var lastCapabilityCheck = 0L
     private var companionInstalled = false
 
@@ -144,7 +145,7 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
     private fun publishAll() {
         if (updates.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (now - lastCapabilityCheck >= 60_000L) {
+        if (now - lastCapabilityCheck >= MAX_TRACKING_INTERVAL_MILLIS) {
             companionInstalled = try {
                 Tasks.await(Wearable.getCapabilityClient(context).getCapability(
                     WearProtocol.WATCH_CAPABILITY, CapabilityClient.FILTER_ALL,
@@ -157,8 +158,10 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
             // Tombstones contain only opaque IDs and must retract previously synchronized data.
             if (!companionInstalled && update.lifecycle != WearLifecycle.REMOVED) return@forEach
             val sent = lastPublished[update.ticketId]
-            if (sent === update && update.lifecycle != WearLifecycle.ACTIVE) return@forEach
-            if (!shouldPublishWearUpdate(sent, update, lastSentAt[update.ticketId] ?: 0, now)) return@forEach
+            if (sent === update) return@forEach
+            val interval = stores().tracking(update.ticketId)?.let { TrackingPolicy.pollInterval(it, now) }
+                ?: MAX_TRACKING_INTERVAL_MILLIS
+            if (!shouldPublishWearUpdate(sent, update, nextPollAt = now + interval)) return@forEach
             val bytes = WearProtocol.encode(update)
             if (bytes.size > WearProtocol.MAX_PAYLOAD_BYTES) {
                 Log.w(TAG, "Journey exceeds Wear payload limit")
@@ -170,11 +173,9 @@ class WearSyncController(context: Context, private val stores: () -> AppStores) 
                     else dataMap.putAsset(WearProtocol.ASSET_KEY, Asset.createFromBytes(bytes))
                 }.asPutDataRequest()
                 // Even a freshness-only heartbeat must not be batched past the two-minute TTL.
-                // Unchanged updates reach this point at most once per minute.
                 request.setUrgent()
                 Tasks.await(Wearable.getDataClient(context).putDataItem(request), 5, TimeUnit.SECONDS)
                 lastPublished[update.ticketId] = update
-                lastSentAt[update.ticketId] = now
             } catch (_: Exception) {
                 // Google Play services may be absent, updating, or temporarily unavailable.
                 // Keep the durable state and retry on the next tracking update/resync.
