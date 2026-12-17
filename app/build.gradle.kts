@@ -32,6 +32,7 @@ require(releaseSigningConfigured || releaseSigningDisabled) {
 android {
     namespace = "pt.cpcompanion"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "pt.cpcompanion"
