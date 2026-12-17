@@ -4,6 +4,7 @@ import argparse
 from collections import defaultdict
 import io
 import json
+import os
 from pathlib import Path
 import re
 import urllib.error
@@ -13,6 +14,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'app/build/generated/third-party-notices/assets/third-party-notices.txt'
+MAVEN_CENTRAL = 'https://repo.maven.apache.org/maven2/'
+CENTRAL_MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
 
 
 def indexed_notices(data: bytes, metadata: bytes) -> list[tuple[str, str]]:
@@ -94,10 +97,20 @@ def pom_licenses(data: bytes) -> list[dict[str, str]]:
     return result
 
 
-def fetch_pom(url: str) -> list[dict[str, str]]:
+def _read_pom(url: str) -> list[dict[str, str]]:
     request = urllib.request.Request(url, headers={'User-Agent': 'CP-Companion-notice-generator'})
     with urllib.request.urlopen(request, timeout=15) as response:
         return pom_licenses(response.read())
+
+
+def fetch_pom(url: str) -> list[dict[str, str]]:
+    # Follow the Gradle fallback while retaining canonical URLs in the notices.
+    if os.environ.get('CP_USE_CENTRAL_MIRROR') == 'true' and url.startswith(MAVEN_CENTRAL):
+        try:
+            return _read_pom(CENTRAL_MIRROR + url.removeprefix(MAVEN_CENTRAL))
+        except urllib.error.URLError:
+            pass
+    return _read_pom(url)
 
 
 def versioned_pom_url(entry: dict, coordinate: str) -> str:
@@ -118,9 +131,9 @@ def new_module_pom(coordinate: str) -> tuple[str, list[dict[str, str]]]:
     group, artifact, version = coordinate_parts(coordinate)
     artifact_path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.pom"
     bases = (
-        ['https://dl.google.com/dl/android/maven2/', 'https://repo.maven.apache.org/maven2/']
+        ['https://dl.google.com/dl/android/maven2/', MAVEN_CENTRAL]
         if group.startswith('androidx.')
-        else ['https://repo.maven.apache.org/maven2/', 'https://dl.google.com/dl/android/maven2/']
+        else [MAVEN_CENTRAL, 'https://dl.google.com/dl/android/maven2/']
     )
     failures = []
     for base in bases:
