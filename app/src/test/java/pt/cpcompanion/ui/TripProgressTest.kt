@@ -21,6 +21,8 @@ class TripProgressTest {
         val second = TrackingSnapshot(
             ticketId = "second", trainNumber = "123", serviceDate = screen.date,
             phase = PassengerPhase.ON_BOARD, originName = "Origin", destinationName = "Destination",
+            lastSuccessfulFetchEpochMillis = trip.fetchedAtEpochMillis,
+            lastAttemptEpochMillis = trip.fetchedAtEpochMillis,
             liveTrip = trip,
         )
         val sessions = mapOf("first" to second.copy(ticketId = "first"), "second" to second)
