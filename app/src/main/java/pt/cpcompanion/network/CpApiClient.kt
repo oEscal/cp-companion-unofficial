@@ -210,8 +210,8 @@ class CpApiClient(
 
         try {
             client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw responseException(response, family, requestKey)
+                val body = response.body.string()
                 if (body.isBlank()) throw IOException("CP returned an empty response")
                 return runCatching { decoder(body) }
                     .getOrElse { throw IOException("The CP response could not be parsed", it) }
@@ -245,8 +245,8 @@ class CpApiClient(
             .get()
             .build()
         client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw responseException(response, ApiFamily.TRAVEL, "frontend-config")
+            val body = response.body.string()
             if (body.isBlank()) throw IOException("CP configuration was empty")
             val config = runCatching { json.decodeFromString(CpFrontendConfig.serializer(), body) }
                 .getOrElse { throw IOException("CP configuration could not be parsed", it) }

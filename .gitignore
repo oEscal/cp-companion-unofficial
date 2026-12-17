@@ -1,6 +1,7 @@
 # Gradle
 .gradle/
 **/build/
+/wear-shared/bin/
 !gradle/wrapper/gradle-wrapper.jar
 
 # Local Android SDK configuration

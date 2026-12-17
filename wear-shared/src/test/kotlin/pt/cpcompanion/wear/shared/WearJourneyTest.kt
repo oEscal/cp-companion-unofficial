@@ -272,33 +272,81 @@ class WearJourneyTest {
         assertEquals(old.revision + 1, result.revision)
     }
 
-    @Test fun freshnessOnlyPublicationOccursAtMostOncePerMinute() {
+    @Test fun variableLatencyDoesNotSkipAThirtySecondRefresh() {
+        val old = update(revision = now + 1_000)
+        val next = old.copy(revision = now + 29_900,
+            journey = old.journey!!.copy(lastSuccessfulFetchEpochMillis = now + 29_800))
+        assertTrue(shouldPublishWearUpdate(old, next, nextPollAt = now + 59_900))
+    }
+
+    @Test fun republishingTheSameResultDoesNotPostponeFreshData() {
         val old = update()
-        val fresh = old.copy(revision = now + 30_000,
+        val next = old.copy(revision = now + 30_000,
             journey = old.journey!!.copy(lastSuccessfulFetchEpochMillis = now + 30_000))
-        assertFalse(shouldPublishWearUpdate(old, fresh, now, now + 59_999))
-        assertTrue(shouldPublishWearUpdate(old, fresh, now, now + 60_000))
+        assertTrue(shouldPublishWearUpdate(old.copy(revision = now + 29_000), next, now + 60_000))
+        assertFalse(shouldPublishWearUpdate(old, old, now + 60_000))
+    }
+
+    @Test fun coalesceOnlyIfTheNextPollIsWithinThirtySecondsOfThePublishedReading() {
+        val old = update()
+        val fresh = old.copy(revision = now + 10_000,
+            journey = old.journey!!.copy(lastSuccessfulFetchEpochMillis = now + 10_000))
+        assertFalse(shouldPublishWearUpdate(old, fresh, nextPollAt = now + 30_000))
+        assertTrue(shouldPublishWearUpdate(old, fresh, nextPollAt = now + 30_001))
+    }
+
+    @Test fun withoutARetryDeadlineTheOriginalChipExpiryStillApplies() {
+        val journey = update().journey!!.copy(dataStale = true)
+        val expiry = now + WearProtocol.STALE_AFTER_MILLIS
+        assertTrue(journey.isStale(now + 30_000))
+        assertEquals(expiry, journey.ongoingUntil(now + 30_000))
+        assertEquals(expiry, journey.ongoingUntil(expiry - 1))
+        assertNull(journey.ongoingUntil(expiry))
+        assertNull(nextWearUpdate(null, id, journey, true, now + 30_000, "session").alert)
+        for (phase in listOf(PassengerPhase.DATA_UNAVAILABLE, PassengerPhase.CANCELLED,
+            PassengerPhase.ARRIVED, PassengerPhase.STOPPED)) {
+            assertNull(journey.copy(phase = phase).ongoingUntil(now))
+        }
+    }
+
+    @Test fun retryDeadlineKeepsOnlyAnActiveStaticChipAndDoesNotReplayAlerts() {
+        val staleAt = now + WearProtocol.STALE_AFTER_MILLIS
+        val retryUntil = staleAt + 90_000
+        val journey = update().journey!!.copy(dataStale = true, retryIndicatorUntilEpochMillis = retryUntil)
+        val retry = nextWearUpdate(null, id, journey, true, staleAt, "session")
+        assertNull(retry.alert)
+        assertEquals(retryUntil, journey.ongoingUntil(staleAt))
+        assertNull(journey.ongoingUntil(retryUntil))
+        assertNull(journey.copy(dataStale = false).ongoingUntil(staleAt))
+        assertNull(journey.copy(phase = PassengerPhase.ARRIVED).ongoingUntil(staleAt))
+        val extended = retry.copy(revision = staleAt + 1,
+            journey = journey.copy(retryIndicatorUntilEpochMillis = retryUntil + 30_000))
+        assertTrue(shouldPublishWearUpdate(retry, extended, staleAt + 10_000))
+        assertFalse(shouldPublishWearUpdate(extended, extended.copy(revision = retryUntil), retryUntil + 10_000))
+        val dismissed = WatchEntry(retry, dismissedSessionId = retry.sessionId)
+        assertTrue(reduceWatchUpdate(dismissed, extended, staleAt + 1, true)!!.entry.dismissed)
     }
 
     @Test fun completedJourneysDoNotGenerateHeartbeatsDuringOtherTrips() {
         for (lifecycle in listOf(WearLifecycle.ENDED, WearLifecycle.REMOVED)) {
             val old = update().copy(lifecycle = lifecycle)
-            assertFalse(shouldPublishWearUpdate(old, old.copy(revision = now + 1), now, now + 86_400_000))
+            assertFalse(shouldPublishWearUpdate(old, old.copy(revision = now + 1), now + 86_400_000))
         }
     }
 
     @Test fun smallProgressChangesCoalesceButBoardingDetailsPublishImmediately() {
         val old = update()
-        assertFalse(shouldPublishWearUpdate(old, old.copy(journey = old.journey!!.copy(progress = 9)), now, now + 1))
-        assertTrue(shouldPublishWearUpdate(old, old.copy(journey = old.journey!!.copy(progress = 10)), now, now + 1))
-        assertTrue(shouldPublishWearUpdate(old, old.copy(journey = old.journey!!.copy(platform = "3")), now, now + 1))
-        assertTrue(shouldPublishWearUpdate(old, old.copy(journey = old.journey!!.copy(seat = "107A")), now, now + 1))
+        val journey = requireNotNull(old.journey)
+        assertFalse(shouldPublishWearUpdate(old, old.copy(journey = journey.copy(progress = 9)), now + 1))
+        assertTrue(shouldPublishWearUpdate(old, old.copy(journey = journey.copy(progress = 10)), now + 1))
+        assertTrue(shouldPublishWearUpdate(old, old.copy(journey = journey.copy(platform = "3")), now + 1))
+        assertTrue(shouldPublishWearUpdate(old, old.copy(journey = journey.copy(seat = "107A")), now + 1))
     }
 
     @Test fun deletionAndTrackingEndPublishImmediately() {
         val old = update()
-        assertTrue(shouldPublishWearUpdate(old, old.copy(lifecycle = WearLifecycle.REMOVED, journey = null), now, now + 1))
-        assertTrue(shouldPublishWearUpdate(old, old.copy(lifecycle = WearLifecycle.ENDED), now, now + 1))
-        assertTrue(shouldPublishWearUpdate(null, old, now, now))
+        assertTrue(shouldPublishWearUpdate(old, old.copy(lifecycle = WearLifecycle.REMOVED, journey = null), now + 1))
+        assertTrue(shouldPublishWearUpdate(old, old.copy(lifecycle = WearLifecycle.ENDED), now + 1))
+        assertTrue(shouldPublishWearUpdate(null, old, now))
     }
 }

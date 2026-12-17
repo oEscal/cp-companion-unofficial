@@ -7,6 +7,7 @@ import java.net.UnknownHostException
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
+import pt.cpcompanion.R
 import pt.cpcompanion.TrainTrackerApplication
 import pt.cpcompanion.domain.TripResolutionException
 import pt.cpcompanion.model.Ticket
@@ -26,9 +27,22 @@ object TicketValidationCoordinator {
 
     suspend fun validateAndSchedule(context: Context, source: Ticket): Outcome {
         val app = context.applicationContext as TrainTrackerApplication
-        val currentSource = app.container.stores.ticket(source.id) ?: source
+        val stores = app.container.stores
+        fun superseded(): Outcome {
+            val latest = stores.ticket(source.id)
+            return Outcome(
+                ticket = latest ?: source,
+                validated = false,
+                shouldRetry = latest?.automaticTrackingEnabled == true &&
+                    latest.automationState == TicketAutomationState.NEEDS_VALIDATION,
+                message = context.getString(R.string.ticket_changed_during_lookup),
+            )
+        }
+        var expected = stores.ticket(source.id) ?: return superseded()
         return try {
-            val validated = TicketAutomationValidator.validate(context, currentSource)
+            val result = TicketAutomationValidator.validate(context, expected)
+            val validated = stores.replaceTicketIfUnchanged(expected, result) ?: return superseded()
+            expected = validated
             TicketActivationScheduler.schedule(context, validated, force = true)
             Outcome(
                 ticket = validated,
@@ -40,8 +54,7 @@ object TicketValidationCoordinator {
             throw cancelled
         } catch (error: Throwable) {
             val classification = classify(error)
-            val latest = app.container.stores.ticket(currentSource.id) ?: currentSource
-            val failures = latest.validationFailureCount + 1
+            val failures = expected.validationFailureCount + 1
             val exhausted = classification.maxAttempts?.let { failures >= it } == true
             val permanent = !classification.transient || exhausted
             val message = when {
@@ -49,19 +62,20 @@ object TicketValidationCoordinator {
                 exhausted -> "Validation failed repeatedly: ${classification.message}"
                 else -> "Validation will retry automatically: ${classification.message}"
             }
-            val updated = app.container.stores.updateTicket(currentSource.id) { current ->
-                current.copy(
-                    automaticTrackingEnabled = if (permanent) false else current.automaticTrackingEnabled,
+            val updated = stores.replaceTicketIfUnchanged(
+                expected,
+                expected.copy(
+                    automaticTrackingEnabled = if (permanent) false else expected.automaticTrackingEnabled,
                     automationState = if (permanent) TicketAutomationState.FAILED else TicketAutomationState.NEEDS_VALIDATION,
-                    activationEpochMillis = if (permanent) null else current.activationEpochMillis,
-                    activationMethod = if (permanent) TicketActivationMethod.NONE else current.activationMethod,
-                    schedulingFingerprint = if (permanent) null else current.schedulingFingerprint,
+                    activationEpochMillis = if (permanent) null else expected.activationEpochMillis,
+                    activationMethod = if (permanent) TicketActivationMethod.NONE else expected.activationMethod,
+                    schedulingFingerprint = if (permanent) null else expected.schedulingFingerprint,
                     automationMessage = if (permanent) "$message. Re-enable automatic tracking after correcting the ticket." else message,
                     lastAutomationAttemptEpochMillis = System.currentTimeMillis(),
                     validationFailureCount = failures,
-                )
-            } ?: currentSource
-            if (permanent) TicketActivationScheduler.cancel(context, currentSource.id)
+                ),
+            ) ?: return superseded()
+            if (permanent) TicketActivationScheduler.cancel(context, expected.id)
             Outcome(updated, validated = false, shouldRetry = !permanent, message = message)
         }
     }

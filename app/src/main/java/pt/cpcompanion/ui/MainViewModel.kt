@@ -49,6 +49,7 @@ import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketActivationMethod
 import pt.cpcompanion.model.TicketAutomationState
 import pt.cpcompanion.model.TicketSource
+import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.TrainServiceEntry
 import pt.cpcompanion.model.TrainTrip
 import pt.cpcompanion.model.shouldShowAutomationSwitch
@@ -86,6 +87,18 @@ sealed interface AppScreen {
         val ticketId: String? = null,
         val favoriteTripKey: String? = null,
     ) : AppScreen
+}
+
+internal fun AppScreen.TripScreen.activeSnapshot(snapshots: Map<String, TrackingSnapshot>): TrackingSnapshot? {
+    fun matches(snapshot: TrackingSnapshot) = snapshot.trainNumber == trainNumber && snapshot.serviceDate == date
+    return snapshots[ticketId]?.takeIf(::matches) ?: snapshots.values.firstOrNull(::matches)
+}
+
+internal fun AppScreen.TripScreen.latestTrip(current: TrainTrip?, incoming: TrainTrip?): TrainTrip? {
+    fun matches(trip: TrainTrip) = trip.trainNumber.trimStart('0') == trainNumber.trimStart('0') && trip.serviceDate == date
+    val displayed = current?.takeIf(::matches)
+    val candidate = incoming?.takeIf(::matches) ?: return displayed
+    return if (displayed != null && displayed.fetchedAtEpochMillis > candidate.fetchedAtEpochMillis) displayed else candidate
 }
 
 data class MainUiState(
@@ -179,6 +192,7 @@ class MainViewModel(
             ),
         )
     val tracking = container.stores.tracking
+    val trackingSnapshots = container.stores.trackingSnapshots
     private var smsImportJob: Job? = null
     private var catalogLoadJob: Job? = null
     private var settingsLoadJob: Job? = null
@@ -190,6 +204,14 @@ class MainViewModel(
     private var tripRequestSequence: Long = 0L
 
     init {
+        viewModelScope.launch {
+            trackingSnapshots.collect { snapshots ->
+                val current = _state.value
+                val screen = current.screen as? AppScreen.TripScreen ?: return@collect
+                val trip = screen.activeSnapshot(snapshots)?.liveTrip ?: return@collect
+                _state.value = current.copy(selectedTrip = screen.latestTrip(current.selectedTrip, trip))
+            }
+        }
         viewModelScope.launch {
             container.stores.awaitReady()
             val stations = container.repository.cachedStations()
@@ -439,6 +461,7 @@ class MainViewModel(
     }
 
     fun refreshCurrentStationBoard() {
+        if (boardLoadJob?.isActive == true) return
         val screen = _state.value.screen as? AppScreen.StationScreen ?: return
         val selectedDate = runCatching { LocalDate.parse(_state.value.stationBoardDate) }.getOrNull() ?: return
         if (selectedDate != ZonedDateTime.now(stationZone(screen.station.code)).toLocalDate()) return
@@ -473,7 +496,7 @@ class MainViewModel(
                     }
                 }
             }
-            is AppScreen.StationScreen -> loadStation(screen.station, forceRefresh = true)
+            is AppScreen.StationScreen -> loadBoard(screen.station.code, _state.value.boardDepartures, forceRefresh = true)
             is AppScreen.TripScreen -> loadTrip(screen.trainNumber, screen.date, forceRefresh = true)
         }
     }
@@ -485,10 +508,7 @@ class MainViewModel(
 
     fun refreshCurrentTripSilently() {
         val screen = _state.value.screen as? AppScreen.TripScreen ?: return
-        val alreadyTracked = container.stores.trackingSnapshots.value.values.any { tracking ->
-            tracking.trainNumber == screen.trainNumber && tracking.serviceDate == screen.date
-        }
-        if (alreadyTracked) return
+        if (tripLoadJob?.isActive == true || screen.activeSnapshot(trackingSnapshots.value) != null) return
         loadTrip(screen.trainNumber, screen.date, showLoading = false)
     }
 
@@ -732,13 +752,18 @@ class MainViewModel(
 
     fun startTracking(ticket: Ticket) {
         viewModelScope.launch {
+            val source = container.stores.ticket(ticket.id) ?: run {
+                showMessage(string(R.string.selected_ticket_unavailable))
+                return@launch
+            }
             val resolved = runCatchingCancellable {
-                withContext(Dispatchers.IO) {
+                if (source.originStationCode.isNotBlank() && source.destinationStationCode.isNotBlank()) source
+                else withContext(Dispatchers.IO) {
                     var stations = _state.value.stations.ifEmpty { container.repository.cachedStations() }
-                    var matched = container.smsTicketImporter.resolveTicketStations(ticket, stations)
+                    var matched = container.smsTicketImporter.resolveTicketStations(source, stations)
                     if (matched.originStationCode.isBlank() || matched.destinationStationCode.isBlank()) {
                         stations = container.repository.refreshStations(forceRefresh = false)
-                        matched = container.smsTicketImporter.resolveTicketStations(ticket, stations)
+                        matched = container.smsTicketImporter.resolveTicketStations(source, stations)
                     }
                     matched
                 }
@@ -750,7 +775,11 @@ class MainViewModel(
                 _state.value = _state.value.copy(message = string(R.string.ticket_stations_not_matched))
                 return@launch
             }
-            val saved = container.stores.upsertTicket(resolved.copy(automaticTrackingEnabled = true))
+            val saved = container.stores.replaceTicketIfUnchanged(source, resolved.copy(automaticTrackingEnabled = true))
+                ?: run {
+                    showMessage(string(R.string.ticket_changed_during_lookup))
+                    return@launch
+                }
             when (TicketActivationLauncher.activate(getApplication(), saved.id, "manual Track now")) {
                 TicketActivationLauncher.Result.STARTED -> _state.value = _state.value.copy(message = string(R.string.tracking_started_early))
                 TicketActivationLauncher.Result.ALREADY_RUNNING -> _state.value = _state.value.copy(message = string(R.string.ticket_already_tracked))
@@ -775,9 +804,9 @@ class MainViewModel(
         _state.value = _state.value.copy(message = string(R.string.tracking_stopped_disabled))
     }
 
-    private fun loadStation(station: Station, forceRefresh: Boolean = false) {
+    private fun loadStation(station: Station) {
         _state.value = _state.value.copy(stationBoard = emptyList())
-        loadBoard(station.code, _state.value.boardDepartures, showLoading = true, forceRefresh = forceRefresh)
+        loadBoard(station.code, _state.value.boardDepartures)
     }
 
     private fun loadBoard(
@@ -831,17 +860,16 @@ class MainViewModel(
         val logicalKey = "$trainNumber|$date"
         val key = "$logicalKey|${++tripRequestSequence}"
         tripRequestKey = key
-        if (_state.value.selectedTrip?.let { "${it.trainNumber}|${it.serviceDate}" } != logicalKey) {
-            _state.value = _state.value.copy(selectedTrip = null)
-        }
-        _state.value = _state.value.copy(tripLoading = true)
+        val target = _state.value.screen as? AppScreen.TripScreen ?: return
+        val live = target.activeSnapshot(trackingSnapshots.value)?.liveTrip
+        _state.value = _state.value.copy(selectedTrip = target.latestTrip(_state.value.selectedTrip, live), tripLoading = true)
         updateCombinedLoading()
         tripLoadJob = viewModelScope.launch {
             try {
                 val trip = container.repository.trip(trainNumber, LocalDate.parse(date), forceRefresh)
                 val screen = _state.value.screen as? AppScreen.TripScreen
                 if (tripRequestKey == key && screen?.trainNumber == trainNumber && screen.date == date) {
-                    _state.value = _state.value.copy(selectedTrip = trip, message = null)
+                    _state.value = _state.value.copy(selectedTrip = screen.latestTrip(_state.value.selectedTrip, trip), message = null)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -878,10 +906,10 @@ class MainViewModel(
             .asSequence()
             .filter { it.source != TicketSource.MANUAL }
             .filter { it.originStationCode.isBlank() || it.destinationStationCode.isBlank() }
-            .map { container.smsTicketImporter.resolveTicketStations(it, stations) }
-            .filter { it.originStationCode.isNotBlank() && it.destinationStationCode.isNotBlank() }
-            .forEach { resolved ->
-                val saved = container.stores.upsertTicket(resolved)
+            .forEach { source ->
+                val resolved = container.smsTicketImporter.resolveTicketStations(source, stations)
+                if (resolved.originStationCode.isBlank() || resolved.destinationStationCode.isBlank()) return@forEach
+                val saved = container.stores.replaceTicketIfUnchanged(source, resolved) ?: return@forEach
                 viewModelScope.launch {
                     val outcome = TicketValidationCoordinator.validateAndSchedule(getApplication(), saved)
                     if (outcome.shouldRetry) TicketAutomationReconciler.enqueue(getApplication())

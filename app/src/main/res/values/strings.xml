@@ -185,6 +185,8 @@
     <string name="notification_tracking_train">Tracking train %1$s</string>
     <string name="notification_arrived">Arrived at %1$s</string>
     <string name="notification_tracking_stopped">Tracking stopped</string>
+    <string name="tracking_outage_timeout">Tracking stopped after 20 minutes without live data.</string>
+    <string name="tracking_arrival_timeout">Tracking stopped because the train’s arrival could not be confirmed.</string>
     <string name="notification_sms_imported">CP ticket imported</string>
     <string name="notification_sms_imported_body">Automatic tracking is scheduled from one hour before departure.</string>
     <string name="exact_alarm_allowed">Exact alarms are allowed. Automatic tracking can start at the intended T-60 time.</string>
@@ -207,7 +209,7 @@
     <string name="manage_access">Manage access</string>
     <string name="enable_detection">Enable detection</string>
     <string name="live_tracking_behavior">Live tracking behavior</string>
-    <string name="live_tracking_behavior_body">A standard silent ongoing notification starts at T-60. Live Update promotion is requested only when departure is imminent or the journey is active. Polling adapts between roughly 10 and 60 seconds and backs off globally after rate limiting.</string>
+    <string name="live_tracking_behavior_body">A standard silent ongoing notification starts at T-60. Live Update promotion is requested only when departure is imminent or the journey is active. Polling adapts between roughly 10 and 30 seconds and backs off globally after rate limiting.</string>
     <string name="no_request_counters">No request counters loaded.</string>
     <string name="notification_access_disclosure">Android notification access can expose notifications from all apps. CP Companion accepts ticket candidates only from your default SMS app, processes them locally, does not upload notification content, and lets you revoke access at any time.</string>
     <plurals name="minutes_remaining">
@@ -288,6 +290,7 @@
     <string name="service_date">Service date</string>
     <string name="notification_permission_required_tracking">Notification permission is required for visible automatic trip tracking.</string>
     <string name="selected_ticket_unavailable">The selected ticket is no longer available</string>
+    <string name="ticket_changed_during_lookup">The ticket changed or was removed. Check your tickets before trying again.</string>
     <string name="automation_state_reconciled">Automation state reconciled</string>
     <string name="cp_configuration_refreshed">CP configuration and automation state refreshed</string>
     <string name="paste_or_share_ticket_first">Paste or share a CP ticket SMS first</string>

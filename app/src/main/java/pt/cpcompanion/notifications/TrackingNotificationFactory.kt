@@ -453,7 +453,7 @@ class TrackingNotificationFactory(private val context: Context) {
                 title = context.getString(R.string.notification_tracking_stopped),
                 text = context.getString(R.string.train_value, snapshot.trainNumber),
                 subtext = null,
-                expanded = context.getString(R.string.open_app_another_session),
+                expanded = snapshot.message ?: context.getString(R.string.open_app_another_session),
             )
         }
     }

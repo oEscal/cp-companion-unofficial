@@ -26,7 +26,6 @@ import pt.cpcompanion.wear.shared.WatchEntry
 import pt.cpcompanion.wear.shared.WearAlert
 import pt.cpcompanion.wear.shared.WearJourney
 import pt.cpcompanion.wear.shared.WearLifecycle
-import pt.cpcompanion.wear.shared.WearProtocol
 
 internal class WearNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -112,7 +111,7 @@ internal class WearNotifications(private val context: Context) {
         val update = entry.update
         val journey = requireNotNull(update.journey)
         val stale = journey.isStale(now)
-        val expiry = if (stale) 0L else journey.lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS
+        val expiry = journey.ongoingUntil(now)
         val seatVisible = journey.showsSeat(now)
         val seatText = boardingText(journey)
         val route = "${journey.originName} → ${journey.destinationName}"
@@ -120,6 +119,7 @@ internal class WearNotifications(private val context: Context) {
         val title = if (seatVisible) seatText.ifBlank { status }
         else context.getString(R.string.train_number, journey.trainNumber)
         val details = listOfNotNull(
+            if (stale) context.getString(R.string.stale_data) else null,
             if (seatVisible) context.getString(R.string.train_number, journey.trainNumber) else status,
             route,
             journey.expectedEventEpochMillis?.let { epoch ->
@@ -129,7 +129,6 @@ internal class WearNotifications(private val context: Context) {
             journey.delayMinutes?.let { context.getString(R.string.delay_minutes, it) },
             journey.platform?.takeIf(String::isNotBlank)?.let { context.getString(R.string.platform_value, it) },
             journey.nextStopName?.let { context.getString(R.string.next_stop_value, it) },
-            if (stale) context.getString(R.string.stale_data) else null,
         ).joinToString(" · ")
         val max = journey.progressMax.coerceAtLeast(1)
         val builder = Notification.Builder(context, TRACKING_CHANNEL)
@@ -143,18 +142,20 @@ internal class WearNotifications(private val context: Context) {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setColorized(false)
             .setContentIntent(openTrip(update.ticketId))
-            .setDeleteIntent(dismissIntent(update.ticketId, update.sessionId, expiry))
+            .setDeleteIntent(dismissIntent(update.ticketId, update.sessionId, expiry ?: 0L))
             .addAction(openAction(update.ticketId))
-            .setRequestPromotedOngoing(!stale)
-        if (stale) builder.setStyle(Notification.BigTextStyle().bigText(details))
+            .setRequestPromotedOngoing(expiry != null)
+        if (expiry == null) builder.setStyle(Notification.BigTextStyle().bigText(details))
         else {
             builder.setStyle(Notification.ProgressStyle()
                 .setProgressSegments(listOf(Notification.ProgressStyle.Segment(max)))
                 .setProgress(journey.progress.coerceIn(0, max)))
             // System timeout prevents an old countdown remaining apparently live if delivery stops.
-            builder.setTimeoutAfter((journey.lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS - now).coerceAtLeast(1))
+            builder.setTimeoutAfter(expiry - now)
             if (seatVisible && seatText.isNotBlank()) {
                 journey.seatChipText().takeIf(String::isNotBlank)?.let(builder::setShortCriticalText)
+            } else if (stale) {
+                builder.setShortCriticalText(journey.trainNumber)
             } else {
                 val event = journey.expectedEventEpochMillis ?: journey.scheduledEventEpochMillis
                 if (event != null && event > now) {
@@ -169,13 +170,14 @@ internal class WearNotifications(private val context: Context) {
         val update = entry.update
         val journey = requireNotNull(update.journey)
         val stale = journey.isStale(now)
-        val expiry = if (stale) 0L else journey.lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS
+        val expiry = journey.ongoingUntil(now)
         val seatVisible = journey.showsSeat(now)
         val route = "${journey.originName} → ${journey.destinationName}"
         val status = context.getString(phaseLabel(journey.phase))
         val title = if (seatVisible) boardingText(journey).ifBlank { status }
         else context.getString(R.string.train_number, journey.trainNumber)
         val details = listOfNotNull(
+            if (stale) context.getString(R.string.stale_data) else null,
             if (seatVisible) context.getString(R.string.train_number, journey.trainNumber) else status,
             route,
             journey.expectedEventEpochMillis?.let { epoch ->
@@ -185,7 +187,6 @@ internal class WearNotifications(private val context: Context) {
             journey.delayMinutes?.let { context.getString(R.string.delay_minutes, it) },
             journey.platform?.takeIf(String::isNotBlank)?.let { context.getString(R.string.platform_value, it) },
             journey.nextStopName?.let { context.getString(R.string.next_stop_value, it) },
-            if (stale) context.getString(R.string.stale_data) else null,
         ).joinToString(" · ")
         val openTrip = openTrip(update.ticketId)
         val builder = NotificationCompat.Builder(context, TRACKING_CHANNEL)
@@ -200,19 +201,19 @@ internal class WearNotifications(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setColorized(false)
             .setContentIntent(openTrip)
-            .setDeleteIntent(dismissIntent(update.ticketId, update.sessionId, expiry))
+            .setDeleteIntent(dismissIntent(update.ticketId, update.sessionId, expiry ?: 0L))
             .setLocusId(LocusIdCompat(update.ticketId))
             .addAction(R.drawable.ic_train, context.getString(R.string.open_trip), openTrip)
             // Some older versions cannot swipe away an ongoing notification.
             .addAction(0, context.getString(R.string.hide_notification), dismissIntent(update.ticketId, update.sessionId, 0))
-        if (!stale) {
+        if (expiry != null) {
             val max = journey.progressMax.coerceAtLeast(1)
             builder.setProgress(max, journey.progress.coerceIn(0, max), false)
-                .setTimeoutAfter((expiry - now).coerceAtLeast(1))
+                .setTimeoutAfter(expiry - now)
             val ongoingStatus = Status.Builder().addPart("info", Status.TextPart(
                 if (seatVisible) journey.seatChipText().ifBlank { status } else title))
             val event = journey.expectedEventEpochMillis ?: journey.scheduledEventEpochMillis
-            if (event != null && event > now) {
+            if (!stale && event != null && event > now) {
                 builder.setWhen(event).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 ongoingStatus.addPart("eta", Status.TimerPart(SystemClock.elapsedRealtime() + (event - now)))
                     .addTemplate("#info# · #eta#")

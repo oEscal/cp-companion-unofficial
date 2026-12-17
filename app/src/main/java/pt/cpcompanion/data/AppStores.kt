@@ -32,6 +32,7 @@ import pt.cpcompanion.model.isSameImportedJourney
 import pt.cpcompanion.model.isClearlyPastByTimeOnly
 import pt.cpcompanion.model.normalizeCarriage
 import pt.cpcompanion.model.normalizeSeat
+import pt.cpcompanion.tracking.TrackingPolicy
 
 /** Result of merging an SMS/notification ticket into stable persisted ticket data. */
 data class ImportedTicketUpsertResult(
@@ -169,6 +170,9 @@ class AppStores(context: Context) {
 
         synchronized(this) {
             _tickets.value = loadedTickets
+            // Drop expired checkpoints before validation, alarm recovery and Wear sync see them.
+            loadedTickets.filter { !it.automaticTrackingEnabled && it.id in initialActiveTicketIds }
+                .forEach { clearTracking(it.id) }
             _smsImportSettings.value = loadedSms
             _themeMode.value = loadedTheme
             _favoriteStationCodes.value = loadedFavorites
@@ -348,6 +352,14 @@ class AppStores(context: Context) {
         return upsertTicket(transform(current))
     }
 
+    /** A lookup that started before an edit or deletion must not undo the newer decision. */
+    @Synchronized
+    internal fun replaceTicketIfUnchanged(expected: Ticket, replacement: Ticket): Ticket? {
+        require(expected.id == replacement.id)
+        if (ticket(expected.id) != expected) return null
+        return upsertTicket(replacement)
+    }
+
     fun updateAutomation(
         ticketId: String,
         state: TicketAutomationState,
@@ -407,6 +419,7 @@ class AppStores(context: Context) {
         val meaningfulTransition = previous == null ||
             previous.phase != snapshot.phase ||
             previous.dataStale != snapshot.dataStale ||
+            previous.trackingDeadlineEpochMillis != snapshot.trackingDeadlineEpochMillis ||
             previous.failureCategory != snapshot.failureCategory ||
             previous.retryAtEpochMillis != snapshot.retryAtEpochMillis
         val lastPersist = lastTrackingPersistEpochMillis[snapshot.ticketId] ?: 0L
@@ -518,7 +531,13 @@ class AppStores(context: Context) {
             emptyList()
         }
         val source = if (fromRoom.isNotEmpty()) fromRoom else legacy
-        val normalized = sortTickets(source.map(::normalizeTicket))
+        val now = System.currentTimeMillis()
+        val normalized = sortTickets(source.map { ticket ->
+            val reason = if (ticket.automaticTrackingEnabled && ticket.id in initialActiveTicketIds) {
+                TrackingPolicy.recoveryStopReason(ticket, initialTrackingSnapshots[ticket.id], now)
+            } else null
+            normalizeTicket(if (reason == null) ticket else TrackingPolicy.failedTicket(ticket, appContext.getString(reason)))
+        })
         if (entities.isEmpty() && normalized.isNotEmpty()) {
             ticketDao.upsertAll(normalized.map(::entityFor))
             secure.removeDurable(KEY_LEGACY_TICKETS)
@@ -560,6 +579,9 @@ class AppStores(context: Context) {
                 completedAtEpochMillis = null,
             )
         }
+        if (!withoutVolatileFields.automaticTrackingEnabled &&
+            withoutVolatileFields.automationState == TicketAutomationState.FAILED
+        ) return withoutVolatileFields
         if (!withoutVolatileFields.isClearlyPastForAutomation()) return withoutVolatileFields
         return withoutVolatileFields.copy(
             automaticTrackingEnabled = false,

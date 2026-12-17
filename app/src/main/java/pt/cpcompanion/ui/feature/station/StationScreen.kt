@@ -68,19 +68,28 @@ internal fun StationScreen(state: MainUiState, viewModel: MainViewModel) {
     var selectedTypeNames by rememberSaveable(screen?.station?.code) { mutableStateOf("") }
     var fromMinute by rememberSaveable(screen?.station?.code) { mutableStateOf<Int?>(null) }
     var untilMinute by rememberSaveable(screen?.station?.code) { mutableStateOf<Int?>(null) }
-    val selectedTypes = selectedTypeNames.split(',').filter(String::isNotBlank).map(TrainType::valueOf).toSet()
-    val availableTypes = (state.stationBoard.map { TrainType.resolve(it.serviceCode, it.serviceName) } + selectedTypes)
-        .distinct().sortedBy(TrainType::ordinal)
+    val selectedTypes = remember(selectedTypeNames) {
+        selectedTypeNames.split(',').filter(String::isNotBlank).map(TrainType::valueOf).toSet()
+    }
+    val boardTypes = remember(state.stationBoard) {
+        state.stationBoard.mapTo(mutableSetOf()) { TrainType.resolve(it.serviceCode, it.serviceName) }
+    }
+    val availableTypes = remember(boardTypes, selectedTypes) { (boardTypes + selectedTypes).sortedBy(TrainType::ordinal) }
     val hasFilters = selectedTypes.isNotEmpty() || fromMinute != null || untilMinute != null
     val stationZone = screen?.station?.let { StationTimeZoneResolver.resolve(it) } ?: ZoneId.systemDefault()
     var now by remember(stationZone) { mutableStateOf(ZonedDateTime.now(stationZone)) }
     val selectedDate = runCatching { LocalDate.parse(state.stationBoardDate) }.getOrDefault(now.toLocalDate())
     val normalizedQuery = query.trim().lowercase().removeAccents()
-    val visibleEntries = remember(state.stationBoard, normalizedQuery, state.boardDepartures, selectedDate, showPast, now, selectedTypes, fromMinute, untilMinute) {
+    val filtered = remember(state.stationBoard, state.boardDepartures, selectedDate, showPast, now, selectedTypes, fromMinute, untilMinute) {
         state.stationBoard.filter { entry ->
             entry.isVisibleOnBoard(selectedDate, state.boardDepartures, showPast, now) &&
-                entry.matchesBoardFilters(selectedTypes, fromMinute, untilMinute, state.boardDepartures, stationZone) &&
-                (normalizedQuery.isBlank() || entry.matches(normalizedQuery))
+                entry.matchesBoardFilters(selectedTypes, fromMinute, untilMinute, state.boardDepartures, stationZone)
+        }
+    }
+    val visibleEntries = if (normalizedQuery.isBlank()) filtered else {
+        val labels = remember(filtered) { filtered.map { it.searchLabel() } }
+        remember(filtered, normalizedQuery) {
+            filtered.filterIndexed { index, _ -> normalizedQuery in labels[index] }
         }
     }
 
@@ -329,7 +338,7 @@ private fun LifecyclePill(cancelled: Boolean, finished: Boolean) {
     }
 }
 
-private fun StationBoardEntry.matches(normalizedQuery: String): Boolean = listOfNotNull(
+private fun StationBoardEntry.searchLabel(): String = listOfNotNull(
     trainNumber,
     serviceCode,
     serviceName,
@@ -341,4 +350,3 @@ private fun StationBoardEntry.matches(normalizedQuery: String): Boolean = listOf
 ).joinToString(" ")
     .lowercase()
     .removeAccents()
-    .contains(normalizedQuery)

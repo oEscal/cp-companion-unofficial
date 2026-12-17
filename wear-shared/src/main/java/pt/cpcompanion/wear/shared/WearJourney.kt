@@ -4,6 +4,7 @@ import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import pt.cpcompanion.model.MAX_TRACKING_INTERVAL_MILLIS
 import pt.cpcompanion.model.PassengerPhase
 
 object WearProtocol {
@@ -91,9 +92,22 @@ data class WearJourney(
     val eventTimeZoneId: String = "Europe/Lisbon",
     val messages: List<String> = emptyList(),
     val stops: List<WearStop> = emptyList(),
+    // Only the static indicator can outlast the CP result during confirmed phone retries.
+    val retryIndicatorUntilEpochMillis: Long? = null,
 ) {
     fun isStale(now: Long): Boolean = dataStale ||
         now - lastSuccessfulFetchEpochMillis >= WearProtocol.STALE_AFTER_MILLIS
+
+    /** A retry never refreshes the countdown, timing data or alerts. */
+    fun ongoingUntil(now: Long): Long? = when (phase) {
+        PassengerPhase.PRE_TRIP, PassengerPhase.APPROACHING_ORIGIN, PassengerPhase.BOARDING_SOON,
+        PassengerPhase.ON_BOARD, PassengerPhase.APPROACHING_DESTINATION -> {
+            val expiry = lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS
+            val deadline = if (dataStale) retryIndicatorUntilEpochMillis ?: expiry else expiry
+            deadline.takeIf { it > now }
+        }
+        else -> null
+    }
 
     fun showsSeat(now: Long): Boolean = BoardingDisplay.showsSeat(phase, expectedOriginEpochMillis, now)
 }
@@ -166,7 +180,7 @@ fun PassengerPhase.isWearAlertPhase(): Boolean = this in setOf(
 fun isUserDismissal(notificationExpiry: Long, now: Long): Boolean = notificationExpiry == 0L || now < notificationExpiry
 
 /** Match the phone's progress granularity and heartbeat only journeys that are still active. */
-fun shouldPublishWearUpdate(previous: WearUpdate?, update: WearUpdate, lastSentAt: Long, now: Long): Boolean {
+fun shouldPublishWearUpdate(previous: WearUpdate?, update: WearUpdate, nextPollAt: Long): Boolean {
     fun comparable(journey: WearJourney?): WearJourney? = journey?.copy(
         lastSuccessfulFetchEpochMillis = 0, progress = journey.progress / 10,
     )
@@ -174,5 +188,11 @@ fun shouldPublishWearUpdate(previous: WearUpdate?, update: WearUpdate, lastSentA
         previous.ticketId != update.ticketId || previous.sessionId != update.sessionId ||
         previous.lifecycle != update.lifecycle || previous.alert != update.alert ||
         comparable(previous.journey) != comparable(update.journey)
-    return changed || (update.lifecycle == WearLifecycle.ACTIVE && now - lastSentAt >= 60_000L)
+    if (changed) return true
+    if (update.lifecycle != WearLifecycle.ACTIVE) return false
+    // Only coalesce a newer reading if another poll is due within the refresh budget.
+    // A resync or delayed delivery of the previous result cannot reset its fetch time.
+    val publishedFetch = previous.journey?.lastSuccessfulFetchEpochMillis ?: return false
+    val currentFetch = update.journey?.lastSuccessfulFetchEpochMillis ?: return false
+    return currentFetch > publishedFetch && nextPollAt > publishedFetch + MAX_TRACKING_INTERVAL_MILLIS
 }

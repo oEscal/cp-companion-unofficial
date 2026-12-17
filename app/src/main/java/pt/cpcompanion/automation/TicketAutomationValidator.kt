@@ -7,7 +7,7 @@ import pt.cpcompanion.domain.TripResolutionException
 import pt.cpcompanion.model.Ticket
 import pt.cpcompanion.model.TicketAutomationState
 
-/** Resolves imported station names, validates the passenger segment, and persists stable schedule data. */
+/** Resolve and validate without persisting. The caller checks for concurrent ticket changes. */
 object TicketAutomationValidator {
     suspend fun validate(context: Context, source: Ticket): Ticket {
         val container = (context.applicationContext as TrainTrackerApplication).container
@@ -26,7 +26,7 @@ object TicketAutomationValidator {
 
         val trip = container.repository.trip(ticket.trainNumber, LocalDate.parse(ticket.serviceDate))
         val snapshot = container.resolver.resolve(ticket, trip)
-        val validated = ticket.copy(
+        return ticket.copy(
             serviceLabel = trip.serviceName ?: ticket.serviceLabel,
             originName = snapshot.originName,
             destinationName = snapshot.destinationName,
@@ -37,6 +37,5 @@ object TicketAutomationValidator {
             validationFailureCount = 0,
             lastAutomationAttemptEpochMillis = System.currentTimeMillis(),
         )
-        return container.stores.upsertTicket(validated)
     }
 }

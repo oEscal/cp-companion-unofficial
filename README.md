@@ -29,6 +29,10 @@ During the journey, the notification continues to show delays and the time remai
 - Wear OS 3+ companion with live tracking, journey alerts, large carriage/seat details, and visual station progress.
 - Local encrypted ticket storage, English and Portuguese UI, and light/dark/system themes.
 
+Live tracking checks every 10 seconds near boarding and arrival and every 30 seconds otherwise. After consecutive network failures, the retry interval increases from 30 to 60, 90 and then 120 seconds. A successful refresh resets it. CP rate limits can require a different wait.
+
+If CP cannot confirm arrival, tracking slows down and stops one hour after the later of the scheduled arrival and the latest known delayed arrival, with a six-hour limit beyond the scheduled arrival. If no arrival time is available, the six hours start at departure or, if that is unknown, the first tracking attempt. After 20 continuous minutes without fresh data, tracking also stops. These limits survive restarts and never trigger an arrival alert.
+
 For a PDF ticket, open **Tickets > Choose PDF**, or open/share a PDF with CP Companion from your file manager. Check the prefilled train, date, stations, times, reference, carriage, and seat. For return tickets, use **Next journey** to review the other direction, then **Confirm and save** to save all journeys. Cancelling discards the entire import. Unfinished edits and review progress survive Android process recreation through encrypted saved state. Matching SMS/PDF imports reuse the same ticket and retain tracking preferences. PDF processing stays on the device; original text-based CP PDFs are supported (up to 10 MB and 20 pages), including services without assigned seats. Scans and password-protected PDFs are not supported.
 
 ## Wear OS companion
@@ -243,7 +247,11 @@ The optional companion requires **Wear OS 3 or newer**, paired with the Android 
 
 On Android 13 and newer, Android may block notification access as a restricted setting for some installs. If you see a “Restricted setting” warning, open **Settings > Apps > CP Companion > ⋮ > Allow restricted settings**, then return to the Automation tab and enable notification access. Without notification access, automatic detection of CP ticket messages posted by your default SMS app cannot work. Automatic SMS inbox import is separate and requires SMS permission plus explicit opt-in in the Automation tab. See [Google's restricted-settings instructions](https://support.google.com/android/answer/12623953); allow this setting only if you trust the app.
 
-Install future releases over the existing app to preserve journeys. Updates must use the same signing certificate. Development debug builds use the separate application ID `pt.cpcompanion.preview`, so they can coexist with the release app without changing its data. Each installation keeps its own local data; uninstalling either deletes that installation's data. See [privacy and deletion](PRIVACY.md).
+Install future releases over the existing app to preserve journeys. Updates must use the same signing certificate. Debug and release builds both use `pt.cpcompanion`, so use a separate device or emulator to test a debug build alongside a release. Uninstalling the app deletes its local data. See [privacy and deletion](PRIVACY.md).
+
+### Storage
+
+The phone APK includes the user interface, tracking and sync code, and PDFBox fonts and character maps for offline ticket import. The watch APK is separate. Android's [installed app size](https://developer.android.com/reference/android/app/usage/StorageStats#getAppBytes()) also counts optimized code and any extracted native libraries. Downloaded station and train catalogues count toward app data. They are compressed on the next successful refresh.
 
 ## Build
 
