@@ -1,9 +1,12 @@
 package pt.cpcompanion.wear
 
+import pt.cpcompanion.model.MAX_TRACKING_INTERVAL_MILLIS
 import pt.cpcompanion.model.TrackingSnapshot
 import pt.cpcompanion.model.TrainTrip
+import pt.cpcompanion.tracking.TrackingPolicy
 import pt.cpcompanion.wear.shared.WearJourney
 import pt.cpcompanion.wear.shared.WearLifecycle
+import pt.cpcompanion.wear.shared.WearProtocol
 import pt.cpcompanion.wear.shared.WearStop
 import pt.cpcompanion.wear.shared.WearUpdate
 
@@ -12,6 +15,16 @@ internal fun WearUpdate.forWearDelivery(): WearUpdate =
     if (lifecycle == WearLifecycle.ENDED && journey != null) {
         copy(journey = journey?.copy(stops = emptyList(), messages = emptyList()))
     } else this
+
+// Allow one normal delivery interval after the retry. Replaying a checkpoint must
+// never move this deadline, even when CP has imposed a much longer cooldown.
+private fun TrackingSnapshot.retryIndicatorUntil(): Long? {
+    if (!dataStale || awaitingFirstFreshData || trackingDeadlineEpochMillis == null) return null
+    val retry = TrackingPolicy.nextCheckAt(this, lastAttemptEpochMillis)
+        .coerceAtMost(lastAttemptEpochMillis + TrackingPolicy.MAX_RETRY_INTERVAL)
+    val expiry = lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS
+    return minOf(TrackingPolicy.stopAt(this), maxOf(expiry, retry + MAX_TRACKING_INTERVAL_MILLIS))
+}
 
 internal fun TrackingSnapshot.toWearJourney(trip: TrainTrip?, previous: WearJourney?): WearJourney = WearJourney(
     trainNumber = trainNumber,
@@ -37,6 +50,7 @@ internal fun TrackingSnapshot.toWearJourney(trip: TrainTrip?, previous: WearJour
     passengerOriginIndex = passengerOriginIndex,
     passengerDestinationIndex = passengerDestinationIndex,
     lastSuccessfulFetchEpochMillis = lastSuccessfulFetchEpochMillis,
+    retryIndicatorUntilEpochMillis = retryIndicatorUntil(),
     dataStale = dataStale,
     eventTimeZoneId = eventTimeZoneId,
     messages = ((trip?.messages ?: previous?.messages.orEmpty()) + listOfNotNull(message)).distinct(),

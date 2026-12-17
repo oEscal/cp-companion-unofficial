@@ -92,15 +92,20 @@ data class WearJourney(
     val eventTimeZoneId: String = "Europe/Lisbon",
     val messages: List<String> = emptyList(),
     val stops: List<WearStop> = emptyList(),
+    // Only the static indicator can outlast the CP result during confirmed phone retries.
+    val retryIndicatorUntilEpochMillis: Long? = null,
 ) {
     fun isStale(now: Long): Boolean = dataStale ||
         now - lastSuccessfulFetchEpochMillis >= WearProtocol.STALE_AFTER_MILLIS
 
-    /** A failed refresh can keep a static chip only until the original result expires. */
+    /** A retry never refreshes the countdown, timing data or alerts. */
     fun ongoingUntil(now: Long): Long? = when (phase) {
         PassengerPhase.PRE_TRIP, PassengerPhase.APPROACHING_ORIGIN, PassengerPhase.BOARDING_SOON,
-        PassengerPhase.ON_BOARD, PassengerPhase.APPROACHING_DESTINATION ->
-            (lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS).takeIf { it > now }
+        PassengerPhase.ON_BOARD, PassengerPhase.APPROACHING_DESTINATION -> {
+            val expiry = lastSuccessfulFetchEpochMillis + WearProtocol.STALE_AFTER_MILLIS
+            val deadline = if (dataStale) retryIndicatorUntilEpochMillis ?: expiry else expiry
+            deadline.takeIf { it > now }
+        }
         else -> null
     }
 

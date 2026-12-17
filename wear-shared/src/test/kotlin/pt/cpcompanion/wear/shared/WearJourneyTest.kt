@@ -295,7 +295,7 @@ class WearJourneyTest {
         assertTrue(shouldPublishWearUpdate(old, fresh, nextPollAt = now + 30_001))
     }
 
-    @Test fun briefPhoneFailureKeepsTheOriginalChipDeadlineWithoutAllowingStaleAlerts() {
+    @Test fun withoutARetryDeadlineTheOriginalChipExpiryStillApplies() {
         val journey = update().journey!!.copy(dataStale = true)
         val expiry = now + WearProtocol.STALE_AFTER_MILLIS
         assertTrue(journey.isStale(now + 30_000))
@@ -307,6 +307,24 @@ class WearJourneyTest {
             PassengerPhase.ARRIVED, PassengerPhase.STOPPED)) {
             assertNull(journey.copy(phase = phase).ongoingUntil(now))
         }
+    }
+
+    @Test fun retryDeadlineKeepsOnlyAnActiveStaticChipAndDoesNotReplayAlerts() {
+        val staleAt = now + WearProtocol.STALE_AFTER_MILLIS
+        val retryUntil = staleAt + 90_000
+        val journey = update().journey!!.copy(dataStale = true, retryIndicatorUntilEpochMillis = retryUntil)
+        val retry = nextWearUpdate(null, id, journey, true, staleAt, "session")
+        assertNull(retry.alert)
+        assertEquals(retryUntil, journey.ongoingUntil(staleAt))
+        assertNull(journey.ongoingUntil(retryUntil))
+        assertNull(journey.copy(dataStale = false).ongoingUntil(staleAt))
+        assertNull(journey.copy(phase = PassengerPhase.ARRIVED).ongoingUntil(staleAt))
+        val extended = retry.copy(revision = staleAt + 1,
+            journey = journey.copy(retryIndicatorUntilEpochMillis = retryUntil + 30_000))
+        assertTrue(shouldPublishWearUpdate(retry, extended, staleAt + 10_000))
+        assertFalse(shouldPublishWearUpdate(extended, extended.copy(revision = retryUntil), retryUntil + 10_000))
+        val dismissed = WatchEntry(retry, dismissedSessionId = retry.sessionId)
+        assertTrue(reduceWatchUpdate(dismissed, extended, staleAt + 1, true)!!.entry.dismissed)
     }
 
     @Test fun completedJourneysDoNotGenerateHeartbeatsDuringOtherTrips() {

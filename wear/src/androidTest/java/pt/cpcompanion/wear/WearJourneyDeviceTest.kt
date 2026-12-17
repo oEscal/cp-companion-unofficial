@@ -128,6 +128,26 @@ class WearJourneyDeviceTest {
         assertEquals(WearProtocol.STALE_AFTER_MILLIS, recovered.timeoutAfter)
     }
 
+    @Test fun confirmedRetryKeepsAStaticIndicatorAfterTheCountdownExpires() {
+        val factory = WearNotifications(context).apply { createChannels() }
+        val base = entry()
+        val journey = base.update.journey!!.copy(phase = PassengerPhase.APPROACHING_DESTINATION,
+            expectedEventEpochMillis = now + 600_000, dataStale = true, retryIndicatorUntilEpochMillis = now + 220_000)
+        val failed = base.copy(update = base.update.copy(journey = journey))
+        val notification = factory.buildTracking(failed, now + 150_000)
+        assertEquals(70_000L, notification.timeoutAfter)
+        assertFalse(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        if (Build.VERSION.SDK_INT >= 37) {
+            assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+            assertEquals(journey.trainNumber, notification.shortCriticalText)
+        } else {
+            assertTrue(SerializationHelper.hasOngoingActivity(notification))
+        }
+        val expired = factory.buildTracking(failed, now + 220_000)
+        assertFalse(expired.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+        assertFalse(SerializationHelper.hasOngoingActivity(expired))
+    }
+
     @Test fun staleNotificationDoesNotRequestPromotionOrRunCountdown() {
         val factory = WearNotifications(context).apply { createChannels() }
         val notification = factory.buildTracking(entry(), now + WearProtocol.STALE_AFTER_MILLIS)

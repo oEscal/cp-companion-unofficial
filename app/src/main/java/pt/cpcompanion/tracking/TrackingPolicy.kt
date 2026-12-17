@@ -15,7 +15,7 @@ internal object TrackingPolicy {
     private const val MAX_EXTENSION = 6 * ARRIVAL_GRACE
     private const val MAX_OUTAGE = 20 * MINUTE
     private const val RETRY_STEP = 30_000L
-    private const val MAX_RETRY_INTERVAL = 2 * MINUTE
+    const val MAX_RETRY_INTERVAL = 2 * MINUTE
 
     /** A later ETA can extend a session, but even a continuously moving ETA has a fixed limit. */
     fun checkpoint(ticket: Ticket, previous: TrackingSnapshot?, current: TrackingSnapshot): TrackingSnapshot {
@@ -34,6 +34,7 @@ internal object TrackingPolicy {
             else -> maxOf(previous.trackingDeadlineEpochMillis ?: 0L, arrival + ARRIVAL_GRACE)
         }.coerceAtMost(limit ?: Long.MAX_VALUE)
         return current.copy(
+            awaitingFirstFreshData = current.dataStale && (previous?.awaitingFirstFreshData ?: true),
             consecutiveFailures = if (current.dataStale) current.consecutiveFailures.coerceAtLeast(1) else 0,
             trackingDeadlineEpochMillis = deadline,
             trackingLimitEpochMillis = limit,
@@ -47,6 +48,7 @@ internal object TrackingPolicy {
     fun restore(ticket: Ticket, saved: TrackingSnapshot): TrackingSnapshot {
         if (saved.trackingDeadlineEpochMillis != null) return saved
         return checkpoint(ticket, null, saved).copy(
+            awaitingFirstFreshData = saved.awaitingFirstFreshData,
             unavailableSinceEpochMillis = if (saved.dataStale) saved.lastSuccessfulFetchEpochMillis else null,
         )
     }

@@ -98,6 +98,52 @@ class WearJourneyMapperTest {
         assertEquals(initial.lastSuccessfulFetchEpochMillis, twice.lastSuccessfulFetchEpochMillis)
     }
 
+    @Test fun failedPollsKeepOnlyTheStaticIndicatorThroughTheNextRetry() {
+        val now = trip.fetchedAtEpochMillis
+        val resolver = TripStateResolver()
+        val good = resolver.resolve(ticket, trip, Instant.ofEpochMilli(now))
+        var snapshot = TrackingPolicy.checkpoint(ticket, null, good)
+        var sent = nextWearUpdate(null, ticket.id, snapshot.toWearJourney(trip, null), true, now, "session")
+        var attempt = now + 10_000
+        for (failures in 1..5) {
+            val failed = resolver.unavailable(snapshot, failures, message = "Offline")
+                .copy(lastAttemptEpochMillis = attempt)
+            snapshot = TrackingPolicy.checkpoint(ticket, snapshot, failed)
+            val retry = TrackingPolicy.nextCheckAt(snapshot, attempt)
+            val journey = snapshot.toWearJourney(null, sent.journey)
+            val update = nextWearUpdate(sent, ticket.id, journey, true, attempt, "session")
+            if (shouldPublishWearUpdate(sent, update, attempt + 10_000)) sent = update
+            val received = requireNotNull(WearProtocol.decode(WearProtocol.encode(sent), ticket.id)?.journey)
+            assertEquals(now, received.lastSuccessfulFetchEpochMillis)
+            assertTrue(received.isStale(attempt))
+            val expiry = maxOf(now + WearProtocol.STALE_AFTER_MILLIS, retry + 30_000)
+            assertEquals(expiry, received.ongoingUntil(retry))
+            assertNull(received.ongoingUntil(expiry))
+            assertEquals(received, snapshot.toWearJourney(null, received))
+            attempt = retry
+        }
+        val fresh = trip.copy(fetchedAtEpochMillis = attempt)
+        val recovered = resolver.resolve(ticket, fresh, Instant.ofEpochMilli(attempt)).toWearJourney(fresh, sent.journey)
+        assertFalse(recovered.isStale(attempt))
+        assertEquals(attempt + WearProtocol.STALE_AFTER_MILLIS, recovered.ongoingUntil(attempt))
+    }
+
+    @Test fun longCooldownCannotKeepTheIndicatorPastTheRetryCapOrTrackingStop() {
+        val now = trip.fetchedAtEpochMillis
+        val snapshot = TripStateResolver().resolve(ticket, trip, Instant.ofEpochMilli(now))
+        val failed = snapshot.copy(dataStale = true, lastAttemptEpochMillis = now + 90_000,
+            retryAtEpochMillis = now + 3_600_000, trackingDeadlineEpochMillis = now + 600_000)
+        val watch = failed.toWearJourney(null, null)
+        assertEquals(now + 240_000, watch.ongoingUntil(now + 120_000))
+        assertNull(watch.ongoingUntil(now + 240_000))
+        val stopping = failed.copy(trackingDeadlineEpochMillis = now + 135_000)
+        assertNull(stopping.toWearJourney(null, null).ongoingUntil(now + 135_000))
+        val first = TrackingPolicy.checkpoint(ticket, null, failed)
+        assertTrue(first.awaitingFirstFreshData)
+        assertNull(first.toWearJourney(null, null).ongoingUntil(now + 120_000))
+        assertFalse(TrackingPolicy.checkpoint(ticket, first, snapshot).awaitingFirstFreshData)
+    }
+
     @Test fun finishedUpdateKeepsFinalAlertWithoutRetainingTheTimetable() {
         val now = trip.fetchedAtEpochMillis
         val snapshot = TripStateResolver().resolve(ticket, trip, Instant.ofEpochMilli(now))

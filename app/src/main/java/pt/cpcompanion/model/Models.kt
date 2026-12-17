@@ -283,6 +283,8 @@ data class TrackingSnapshot(
     val unavailableSinceEpochMillis: Long? = null,
     val trackingDeadlineEpochMillis: Long? = null,
     val trackingLimitEpochMillis: Long? = null,
+    /** A cached first response must not extend the watch indicator through retries. */
+    val awaitingFirstFreshData: Boolean = false,
     /** In-memory timetable for an open trip screen. Keep recovery checkpoints small. */
     @Transient val liveTrip: TrainTrip? = null,
 )
