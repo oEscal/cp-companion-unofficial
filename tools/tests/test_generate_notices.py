@@ -2,11 +2,30 @@ import io
 import json
 import sys
 import unittest
+from unittest.mock import call, patch
+from urllib.error import URLError
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from generate_notices import embedded_notices
+from generate_notices import CENTRAL_MIRROR, MAVEN_CENTRAL, embedded_notices, fetch_pom
+
+
+@patch.dict('os.environ', CP_USE_CENTRAL_MIRROR='true')
+class NoticeMirrorTest(unittest.TestCase):
+    @patch('generate_notices._read_pom')
+    def test_only_central_metadata_uses_the_mirror(self, read):
+        google = 'https://dl.google.com/dl/android/maven2/example.pom'
+        fetch_pom(MAVEN_CENTRAL + 'example.pom')
+        fetch_pom(google)
+        self.assertEqual(read.call_args_list, [call(CENTRAL_MIRROR + 'example.pom'), call(google)])
+
+    @patch('generate_notices._read_pom')
+    def test_unavailable_mirror_falls_back_to_canonical_url(self, read):
+        read.side_effect = [URLError('unavailable'), [{'name': 'Apache-2.0'}]]
+        url = MAVEN_CENTRAL + 'example.pom'
+        self.assertEqual(fetch_pom(url), [{'name': 'Apache-2.0'}])
+        read.assert_called_with(url)
 
 
 class EmbeddedNoticesTest(unittest.TestCase):

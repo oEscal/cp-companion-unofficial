@@ -27,6 +27,7 @@ require(signingConfigured || (credentials.all { it == null } && releaseKeyPasswo
 android {
     namespace = "pt.cpcompanion.wear"
     compileSdk = 37
+    compileSdkMinor = 2
     defaultConfig {
         applicationId = "pt.cpcompanion"
         minSdk = 30

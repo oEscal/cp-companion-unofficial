@@ -255,7 +255,7 @@ The phone APK includes the user interface, tracking and sync code, and PDFBox fo
 
 ## Build
 
-Use JDK 17 (the version used by CI), Python 3.10+, Android SDK Platform 37, and Build Tools 37.0.0. Initial dependency downloads require network access. Linux, macOS, and Windows are supported by the committed Gradle wrapper.
+Use JDK 17 (the version used by CI), Python 3.10+, Android SDK Platform 37.2, and Build Tools 37.0.0. Initial dependency downloads require network access. Linux, macOS, and Windows are supported by the committed Gradle wrapper.
 
 ```bash
 git clone https://github.com/oEscal/my-cp-companion.git
